@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <title>{{ business_name }} - My Orders &amp; Payments</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <div id="ca-toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Auth View -->
+  <section id="ca-auth-view" class="auth-wrap hidden">
+    <div class="auth-hero">
+      <div class="auth-logo" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
+      </div>
+      <h1 id="ca-auth-business">{{ business_name }}</h1>
+      <p>Check your order status &amp; payment bills</p>
+    </div>
+
+    <div class="card">
+      <div class="segmented" role="tablist">
+        <button type="button" id="ca-mode-login" class="active">Login</button>
+        <button type="button" id="ca-mode-signup">New Customer</button>
+      </div>
+
+      <div id="ca-auth-error" class="alert-error hidden"></div>
+
+      <!-- Login Form -->
+      <form id="ca-login-form" autocomplete="on">
+        <div class="field">
+          <label for="ca-login-phone">Phone Number (10 digits)</label>
+          <input id="ca-login-phone" class="input" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210" required>
+        </div>
+        <div class="field">
+          <label for="ca-login-pin">4-Digit PIN</label>
+          <input id="ca-login-pin" class="input pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" required>
+        </div>
+        <button id="ca-login-submit" type="submit" class="btn btn-primary">Login to My Orders</button>
+      </form>
+
+      <!-- Signup Form -->
+      <form id="ca-signup-form" class="hidden" autocomplete="on">
+        <div class="field">
+          <label for="ca-signup-name">Full Name</label>
+          <input id="ca-signup-name" class="input" type="text" placeholder="Enter your full name" required>
+        </div>
+        <div class="field">
+          <label for="ca-signup-phone">Phone Number (10 digits)</label>
+          <input id="ca-signup-phone" class="input" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210" required>
+        </div>
+        <div class="field">
+          <label for="ca-signup-pin">Choose a 4-Digit PIN</label>
+          <input id="ca-signup-pin" class="input pin-input" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" required>
+          <span class="field-hint">Remember this 4-digit PIN for quick login next time.</span>
+        </div>
+        <button id="ca-signup-submit" type="submit" class="btn btn-primary">Create Account &amp; View Orders</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Authenticated Customer App -->
+  <section id="ca-app-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-title-wrap">
+        <h1 id="ca-header-business" class="topbar-title">{{ business_name }}</h1>
+        <p id="ca-header-customer" class="topbar-sub">Welcome</p>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="ca-refresh-btn" class="icon-btn" aria-label="Refresh">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"/>
+            <polyline points="1 20 1 14 7 14"/>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+          </svg>
+          <span>Refresh</span>
+        </button>
+        <button type="button" id="ca-logout-btn" class="icon-btn" aria-label="Logout">
+          <span>Logout</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <div id="ca-data-error" class="alert-error hidden"></div>
+
+      <!-- Tab 1: Orders -->
+      <div id="ca-tab-orders">
+        <div class="section-heading">
+          <span>My Orders</span>
+          <span id="ca-orders-count" class="order-date"></span>
+        </div>
+        <div id="ca-orders-list"></div>
+      </div>
+
+      <!-- Tab 2: Payments & Bills -->
+      <div id="ca-tab-payments" class="hidden">
+        <div class="summary-grid-3">
+          <div class="kpi-card">
+            <div class="kpi-label">Total Billed</div>
+            <div id="ca-sum-bill" class="kpi-value">₹0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total Paid</div>
+            <div id="ca-sum-paid" class="kpi-value" style="color: var(--green);">₹0</div>
+          </div>
+          <div id="ca-sum-due-card" class="kpi-card is-clear">
+            <div class="kpi-label">Pending Due</div>
+            <div id="ca-sum-due" class="kpi-value">₹0</div>
+          </div>
+        </div>
+
+        <div id="ca-upi-box" class="card hidden" style="text-align:center;">
+          <a id="ca-upi-btn" href="#" class="btn btn-primary" style="margin-bottom:8px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="5" width="20" height="14" rx="2"/>
+              <line x1="2" y1="10" x2="22" y2="10"/>
+            </svg>
+            <span id="ca-upi-btn-text">Pay Pending Due via UPI</span>
+          </a>
+          <div id="ca-upi-id-text" class="order-date"></div>
+        </div>
+
+        <div class="section-heading">
+          <span>Ledger History</span>
+        </div>
+        <div id="ca-payments-list" class="card"></div>
+      </div>
+    </main>
+
+    <!-- Strictly 2 Bottom Tabs -->
+    <nav class="bottom-nav" aria-label="Customer navigation">
+      <div class="bottom-nav-inner cols-2">
+        <button type="button" id="ca-nav-orders" class="nav-tab active">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+            <line x1="12" y1="22.08" x2="12" y2="12"/>
+          </svg>
+          <span>Orders</span>
+        </button>
+        <button type="button" id="ca-nav-payments" class="nav-tab">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="20" height="14" rx="2"/>
+            <line x1="2" y1="10" x2="22" y2="10"/>
+          </svg>
+          <span>Payments</span>
+        </button>
+      </div>
+    </nav>
+  </section>
+
+  <!-- Initial Startup Shell (only shown briefly during initial /api/customer/me check) -->
+  <div id="ca-boot-view" style="padding:48px 16px;text-align:center;color:#475569;font-weight:700;">
+    Loading...
+  </div>
+
+  <script src="/static/js/customer.js"></script>
+</body>
+</html>

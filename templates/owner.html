@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <title>{{ business_name }} - Owner Console</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+  <div id="oc-toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Owner Login -->
+  <section id="oc-auth-view" class="auth-wrap hidden">
+    <div class="auth-hero">
+      <div class="auth-logo" aria-hidden="true">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+        </svg>
+      </div>
+      <h1 id="oc-auth-business">{{ business_name }}</h1>
+      <p>Owner Console Login</p>
+    </div>
+
+    <div class="card">
+      <div id="oc-auth-error" class="alert-error hidden"></div>
+      <form id="oc-login-form" autocomplete="on">
+        <div class="field">
+          <label for="oc-login-username">Owner Username</label>
+          <input id="oc-login-username" class="input" type="text" value="admin" required>
+        </div>
+        <div class="field">
+          <label for="oc-login-pin">Owner PIN / Password</label>
+          <input id="oc-login-pin" class="input" type="password" inputmode="numeric" placeholder="Enter PIN or password" required>
+        </div>
+        <button id="oc-login-submit" type="submit" class="btn btn-primary">Open Owner Console</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Authenticated Owner Console -->
+  <section id="oc-app-view" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-title-wrap">
+        <h1 id="oc-header-business" class="topbar-title">{{ business_name }}</h1>
+        <p class="topbar-sub">Owner Console</p>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="oc-refresh-btn" class="icon-btn" aria-label="Refresh">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"/>
+            <polyline points="1 20 1 14 7 14"/>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+          </svg>
+          <span>Refresh</span>
+        </button>
+        <button type="button" id="oc-logout-btn" class="icon-btn">
+          <span>Logout</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <div id="oc-data-error" class="alert-error hidden"></div>
+
+      <!-- Top Dashboard Cards -->
+      <div class="summary-grid-2x2">
+        <div class="oc-stat-card">
+          <div class="oc-stat-label">Active Orders</div>
+          <div id="oc-stat-active" class="oc-stat-value text-teal">0</div>
+        </div>
+        <div class="oc-stat-card">
+          <div class="oc-stat-label">Ready for Delivery</div>
+          <div id="oc-stat-ready" class="oc-stat-value text-teal">0</div>
+        </div>
+        <div class="oc-stat-card">
+          <div class="oc-stat-label">Total Collected</div>
+          <div id="oc-stat-collected" class="oc-stat-value text-green">₹0</div>
+        </div>
+        <div class="oc-stat-card">
+          <div class="oc-stat-label">Total Pending Due</div>
+          <div id="oc-stat-due" class="oc-stat-value text-red">₹0</div>
+        </div>
+      </div>
+
+      <!-- Tab 1: Orders -->
+      <div id="oc-tab-orders">
+        <div class="field">
+          <input id="oc-orders-search" class="input" type="search" placeholder="Search order #, customer name, or phone...">
+        </div>
+        <div id="oc-orders-filters" class="chip-row">
+          <button type="button" class="chip active" data-filter="all">All</button>
+          <button type="button" class="chip" data-filter="active">Active</button>
+          <button type="button" class="chip" data-filter="Order Received">Received</button>
+          <button type="button" class="chip" data-filter="In Progress">In Progress</button>
+          <button type="button" class="chip" data-filter="Ready">Ready</button>
+          <button type="button" class="chip" data-filter="Delivered">Delivered</button>
+          <button type="button" class="chip" data-filter="due">Has Due</button>
+        </div>
+        <div id="oc-orders-list"></div>
+      </div>
+
+      <!-- Tab 2: New Order -->
+      <div id="oc-tab-new-order" class="hidden">
+        <div class="card">
+          <div class="section-heading" style="margin-top:0;">
+            <span>Create New Order</span>
+          </div>
+
+          <div class="segmented" role="tablist">
+            <button type="button" id="oc-cust-mode-existing" class="active">Existing Customer</button>
+            <button type="button" id="oc-cust-mode-new">+ New Customer</button>
+          </div>
+
+          <form id="oc-new-order-form">
+            <!-- Existing Customer Picker -->
+            <div id="oc-existing-cust-wrap" class="field">
+              <label for="oc-customer-search">Select Customer (Name or Phone)</label>
+              <input id="oc-customer-search" class="input" type="search" placeholder="Type name or 10-digit phone...">
+              <div id="oc-customer-picker" class="oc-customer-picker"></div>
+              <input type="hidden" id="oc-selected-customer-id">
+            </div>
+
+            <!-- Inline New Customer -->
+            <div id="oc-new-cust-wrap" class="hidden">
+              <div class="field">
+                <label for="oc-new-cust-name">Customer Full Name</label>
+                <input id="oc-new-cust-name" class="input" type="text" placeholder="e.g., Ramesh Kumar">
+              </div>
+              <div class="form-row">
+                <div class="field">
+                  <label for="oc-new-cust-phone">Phone (10 digits)</label>
+                  <input id="oc-new-cust-phone" class="input" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210">
+                </div>
+                <div class="field">
+                  <label for="oc-new-cust-pin">4-Digit PIN (optional)</label>
+                  <input id="oc-new-cust-pin" class="input pin-input" type="text" inputmode="numeric" maxlength="4" placeholder="Auto">
+                  <span class="field-hint">Blank = last 4 digits of phone</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="oc-order-desc">Item / Work Description</label>
+              <textarea id="oc-order-desc" class="textarea" placeholder="e.g., 12mm Toughened Glass 4x6 ft, Qty 2" required></textarea>
+            </div>
+
+            <div class="form-row">
+              <div class="field">
+                <label for="oc-order-total">Total Amount (₹)</label>
+                <input id="oc-order-total" class="input" type="number" step="0.01" min="1" inputmode="decimal" placeholder="5000" required>
+              </div>
+              <div class="field">
+                <label for="oc-order-advance">Advance Paid (₹, optional)</label>
+                <input id="oc-order-advance" class="input" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0">
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="field">
+                <label for="oc-order-adv-mode">Advance Mode</label>
+                <select id="oc-order-adv-mode" class="select">
+                  <option value="Cash">Cash</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Bank">Bank</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="oc-order-expected">Expected Date (optional)</label>
+                <input id="oc-order-expected" class="input" type="date">
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="oc-order-notes">Notes (optional)</label>
+              <input id="oc-order-notes" class="input" type="text" placeholder="Delivery address, polish instructions, etc.">
+            </div>
+
+            <button id="oc-create-order-btn" type="submit" class="btn btn-primary">Save &amp; Generate Order</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Tab 3: Customers -->
+      <div id="oc-tab-customers" class="hidden">
+        <div class="form-row" style="margin-bottom:12px;">
+          <input id="oc-customers-search" class="input" type="search" placeholder="Search customer name or phone...">
+          <button type="button" id="oc-open-add-customer" class="btn btn-primary">+ Add Customer</button>
+        </div>
+        <div id="oc-customers-list"></div>
+      </div>
+
+      <!-- Tab 4: Settings -->
+      <div id="oc-tab-settings" class="hidden">
+        <div class="card">
+          <div class="section-heading" style="margin-top:0;">
+            <span>Business &amp; Payment Settings</span>
+          </div>
+          <form id="oc-settings-form">
+            <div class="field">
+              <label for="oc-set-business">Business Name</label>
+              <input id="oc-set-business" class="input" type="text" required>
+            </div>
+            <div class="field">
+              <label for="oc-set-phone">Business Phone</label>
+              <input id="oc-set-phone" class="input" type="tel" inputmode="tel" placeholder="9876543210">
+            </div>
+            <div class="field">
+              <label for="oc-set-upi">Owner UPI ID (for Customer 1-Tap Pay)</label>
+              <input id="oc-set-upi" class="input" type="text" placeholder="yourname@okaxis">
+            </div>
+            <div class="field">
+              <label for="oc-set-username">Owner Login Username</label>
+              <input id="oc-set-username" class="input" type="text" required>
+            </div>
+            <div class="field">
+              <label for="oc-set-pin">New Owner PIN / Password (optional)</label>
+              <input id="oc-set-pin" class="input" type="password" placeholder="Leave blank to keep current">
+            </div>
+            <button id="oc-save-settings-btn" type="submit" class="btn btn-primary">Save Settings</button>
+          </form>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Owner navigation">
+      <div class="bottom-nav-inner cols-4">
+        <button type="button" class="nav-tab active" data-tab="orders">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+            <rect x="9" y="3" width="6" height="4" rx="1"/>
+          </svg>
+          <span>Orders</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="new-order">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="16"/>
+            <line x1="8" y1="12" x2="16" y2="12"/>
+          </svg>
+          <span>New Order</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="customers">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+          <span>Customers</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="settings">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"/>
+          </svg>
+          <span>Settings</span>
+        </button>
+      </div>
+    </nav>
+  </section>
+
+  <!-- Modal: Record Payment -->
+  <div id="oc-payment-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Record Payment</h3>
+        <button type="button" id="oc-pay-close" class="close-btn" aria-label="Close">&times;</button>
+      </div>
+      <div id="oc-pay-order-info" class="order-notes" style="margin-top:0;margin-bottom:14px;"></div>
+      <form id="oc-payment-form">
+        <input type="hidden" id="oc-pay-order-id">
+        <div class="field">
+          <label for="oc-pay-amount">Amount Received (₹)</label>
+          <input id="oc-pay-amount" class="input" type="number" step="0.01" min="1" inputmode="decimal" required>
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="oc-pay-mode">Payment Mode</label>
+            <select id="oc-pay-mode" class="select">
+              <option value="Cash">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="Bank">Bank</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="oc-pay-date">Date</label>
+            <input id="oc-pay-date" class="input" type="date" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="oc-pay-note">Note (optional)</label>
+          <input id="oc-pay-note" class="input" type="text" placeholder="e.g., Part payment via GPay">
+        </div>
+        <button id="oc-pay-submit" type="submit" class="btn btn-success">Save Payment</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add Customer -->
+  <div id="oc-add-customer-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Add Customer</h3>
+        <button type="button" id="oc-add-cust-close" class="close-btn" aria-label="Close">&times;</button>
+      </div>
+      <form id="oc-add-customer-form">
+        <div class="field">
+          <label for="oc-add-cust-name">Full Name</label>
+          <input id="oc-add-cust-name" class="input" type="text" placeholder="Customer name" required>
+        </div>
+        <div class="field">
+          <label for="oc-add-cust-phone">Phone Number (10 digits)</label>
+          <input id="oc-add-cust-phone" class="input" type="tel" inputmode="numeric" maxlength="10" placeholder="9876543210" required>
+        </div>
+        <div class="field">
+          <label for="oc-add-cust-pin">4-Digit PIN (optional)</label>
+          <input id="oc-add-cust-pin" class="input pin-input" type="text" inputmode="numeric" maxlength="4" placeholder="Auto">
+          <span class="field-hint">Leave blank to use the last 4 digits of the phone number.</span>
+        </div>
+        <button id="oc-add-cust-submit" type="submit" class="btn btn-primary">Save Customer</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Reset Customer PIN -->
+  <div id="oc-reset-pin-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Reset Customer PIN</h3>
+        <button type="button" id="oc-reset-pin-close" class="close-btn" aria-label="Close">&times;</button>
+      </div>
+      <p id="oc-reset-pin-label" style="margin-top:0;font-weight:700;"></p>
+      <form id="oc-reset-pin-form">
+        <input type="hidden" id="oc-reset-pin-cust-id">
+        <div class="field">
+          <label for="oc-reset-pin-input">New 4-Digit PIN</label>
+          <input id="oc-reset-pin-input" class="input pin-input" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="1234" required>
+        </div>
+        <button id="oc-reset-pin-submit" type="submit" class="btn btn-primary">Update 4-Digit PIN</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Customer Ledger -->
+  <div id="oc-ledger-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card" style="max-width:600px;">
+      <div class="modal-head">
+        <div>
+          <h3 id="oc-ledger-title">Customer Ledger</h3>
+          <div id="oc-ledger-sub" class="order-date"></div>
+        </div>
+        <button type="button" id="oc-ledger-close" class="close-btn" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="summary-grid-3">
+        <div class="kpi-card">
+          <div class="kpi-label">Total Billed</div>
+          <div id="oc-ledger-billed" class="kpi-value">₹0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Total Paid</div>
+          <div id="oc-ledger-paid" class="kpi-value" style="color:var(--green);">₹0</div>
+        </div>
+        <div id="oc-ledger-due-card" class="kpi-card is-clear">
+          <div class="kpi-label">Pending Due</div>
+          <div id="oc-ledger-due" class="kpi-value">₹0</div>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <a id="oc-ledger-statement-btn" href="#" class="btn btn-primary btn-sm">Download Statement (PDF / Print)</a>
+      </div>
+
+      <div id="oc-ledger-body" class="card" style="margin-bottom:0;box-shadow:none;border-color:var(--border-light);"></div>
+    </div>
+  </div>
+
+  <!-- Initial Startup Shell -->
+  <div id="oc-boot-view" style="padding:48px 16px;text-align:center;color:#475569;font-weight:700;">
+    Loading...
+  </div>
+
+  <script src="/static/js/owner.js"></script>
+</body>
+</html>

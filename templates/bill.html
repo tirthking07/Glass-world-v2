@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <title>Bill {{ order.order_number }} - {{ settings.business_name }}</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <style>
+    body {
+      background: #e2e8f0;
+    }
+    .bill-page-wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 16px 14px 40px;
+    }
+    .bill-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .bill-toolbar .btn {
+      flex: 1 1 150px;
+      min-height: 48px;
+    }
+    .invoice-sheet {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.08);
+    }
+    .inv-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      border-bottom: 2px solid #0f766e;
+      padding-bottom: 16px;
+      margin-bottom: 16px;
+    }
+    .inv-biz-name {
+      margin: 0;
+      font-size: 1.45rem;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .inv-biz-meta {
+      margin-top: 4px;
+      font-size: 0.92rem;
+      color: #475569;
+    }
+    .inv-title-box {
+      text-align: right;
+    }
+    .inv-tag {
+      display: inline-block;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #0f766e;
+      background: #ccfbf1;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 6px;
+    }
+    .inv-num {
+      font-size: 1.25rem;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .inv-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .inv-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .inv-box-label {
+      font-size: 0.76rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #64748b;
+      margin-bottom: 6px;
+    }
+    .inv-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 18px;
+    }
+    .inv-table th,
+    .inv-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      text-align: left;
+      font-size: 0.95rem;
+    }
+    .inv-table th {
+      background: #f1f5f9;
+      font-size: 0.82rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: #475569;
+    }
+    .inv-table .num {
+      text-align: right;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .inv-summary-box {
+      border: 1.5px solid #cbd5e1;
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+    .inv-summary-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 11px 14px;
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 1rem;
+    }
+    .inv-summary-row:last-child {
+      border-bottom: none;
+      font-size: 1.15rem;
+      font-weight: 800;
+    }
+    .inv-summary-row.due-pending {
+      background: #fef2f2;
+      color: #b91c1c;
+    }
+    .inv-summary-row.due-clear {
+      background: #f0fdf4;
+      color: #15803d;
+    }
+    .inv-upi-panel {
+      background: #f0fdfa;
+      border: 1.5px solid #99f6e4;
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .inv-footer {
+      text-align: center;
+      font-size: 0.84rem;
+      color: #64748b;
+      padding-top: 12px;
+      border-top: 1px dashed #cbd5e1;
+    }
+    @media (max-width: 560px) {
+      .inv-header {
+        flex-direction: column;
+      }
+      .inv-title-box {
+        text-align: left;
+      }
+      .inv-grid-2 {
+        grid-template-columns: 1fr;
+      }
+      .invoice-sheet {
+        padding: 16px;
+      }
+    }
+    @page {
+      size: A4;
+      margin: 12mm;
+    }
+    @media print {
+      body {
+        background: #ffffff !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      .bill-page-wrap {
+        max-width: 100%;
+        padding: 0;
+        margin: 0;
+      }
+      .invoice-sheet {
+        border: none;
+        box-shadow: none;
+        padding: 0;
+      }
+      .inv-box,
+      .inv-table th,
+      .inv-summary-row.due-pending,
+      .inv-summary-row.due-clear,
+      .inv-upi-panel {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="bill-page-wrap">
+    <div class="bill-toolbar no-print">
+      <a href="{{ back_url }}" class="btn btn-secondary">&larr; Back</a>
+      <button type="button" id="bill-print-btn" class="btn btn-primary">Download / Print Bill (PDF)</button>
+    </div>
+
+    <article id="invoice-sheet" class="invoice-sheet">
+      <header class="inv-header">
+        <div>
+          <h1 class="inv-biz-name">{{ settings.business_name }}</h1>
+          <div class="inv-biz-meta">
+            {% if settings.phone %}Phone: {{ settings.phone }}{% endif %}
+            {% if settings.phone and settings.upi_id %} &bull; {% endif %}
+            {% if settings.upi_id %}UPI: {{ settings.upi_id }}{% endif %}
+          </div>
+        </div>
+        <div class="inv-title-box">
+          <div class="inv-tag">Bill / Invoice</div>
+          <div class="inv-num">{{ order.order_number }}</div>
+          <div style="margin-top:6px;">
+            <span class="badge {% if order.status == 'In Progress' %}badge-progress{% elif order.status == 'Ready' %}badge-ready{% elif order.status == 'Delivered' %}badge-delivered{% else %}badge-received{% endif %}">
+              {{ order.status }}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <section class="inv-grid-2">
+        <div class="inv-box">
+          <div class="inv-box-label">Bill To (Customer)</div>
+          <div style="font-size:1.05rem;font-weight:800;">{{ customer.name }}</div>
+          <div style="color:#475569;margin-top:2px;">Phone: {{ customer.phone }}</div>
+        </div>
+        <div class="inv-box">
+          <div class="inv-box-label">Order Details</div>
+          <div>Order Date: <strong>{{ order.created_at | fmt_date }}</strong></div>
+          {% if order.expected_date %}
+          <div style="margin-top:2px;">Expected Date: <strong>{{ order.expected_date }}</strong></div>
+          {% endif %}
+        </div>
+      </section>
+
+      <table class="inv-table">
+        <thead>
+          <tr>
+            <th>Work / Item Description</th>
+            <th class="num">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <div style="font-weight:700;">{{ order.description }}</div>
+              {% if order.notes %}
+              <div style="font-size:0.86rem;color:#475569;margin-top:4px;">Note: {{ order.notes }}</div>
+              {% endif %}
+            </td>
+            <td class="num">{{ total_amount | inr }}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <section class="inv-summary-box">
+        <div class="inv-summary-row">
+          <span>Total Amount</span>
+          <strong>{{ total_amount | inr }}</strong>
+        </div>
+        <div class="inv-summary-row">
+          <span>Advance / Total Paid</span>
+          <strong style="color:#15803d;">{{ paid_amount | inr }}</strong>
+        </div>
+        <div class="inv-summary-row {% if due_amount > 0 %}due-pending{% else %}due-clear{% endif %}">
+          <span>Pending Due</span>
+          <span>{% if due_amount > 0 %}{{ due_amount | inr }}{% else %}₹0 (Paid){% endif %}</span>
+        </div>
+      </section>
+
+      {% if due_amount > 0 and settings.upi_id %}
+      <section class="inv-upi-panel">
+        <div>
+          <div style="font-size:0.82rem;font-weight:800;color:#0f766e;text-transform:uppercase;">Pay via UPI</div>
+          <div style="font-size:1.02rem;font-weight:800;margin-top:2px;">{{ settings.upi_id }}</div>
+        </div>
+        {% if upi_link %}
+        <a href="{{ upi_link }}" class="btn btn-sm btn-primary no-print" style="width:auto;">Pay {{ due_amount | inr }} via UPI</a>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      <section>
+        <div class="inv-box-label" style="margin-bottom:8px;">Payment History for {{ order.order_number }}</div>
+        {% if payments %}
+        <table class="inv-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Mode</th>
+              <th>Note</th>
+              <th class="num">Paid</th>
+              <th class="num">Balance Left</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for p in payments %}
+            <tr>
+              <td>{{ p.created_at | fmt_date }}</td>
+              <td><span class="mode-pill">{{ p.mode }}</span></td>
+              <td>{{ p.note or '-' }}</td>
+              <td class="num" style="color:#15803d;">{{ p.amount | inr }}</td>
+              <td class="num">{{ p.balance_remaining | inr }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="inv-box" style="text-align:center;color:#64748b;">No payments recorded for this order yet.</div>
+        {% endif %}
+      </section>
+
+      <footer class="inv-footer">
+        Thank you for your business &mdash; {{ settings.business_name }}
+      </footer>
+    </article>
+  </main>
+
+  <script>
+    (function () {
+      const printBtn = document.getElementById("bill-print-btn");
+      if (printBtn) {
+        printBtn.addEventListener("click", () => window.print());
+      }
+      const autoDownload = {{ "true" if auto_download else "false" }};
+      if (autoDownload) {
+        window.addEventListener("load", () => {
+          window.setTimeout(() => window.print(), 250);
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

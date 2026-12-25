@@ -40,7 +40,6 @@
     settings: {},
     nextOrderNumber: "ORD-1001",
     orderNumberEdited: false,
-    selectedSlot: "",
     formItems: [createEmptyItem()],
     isFetching: false,
     pollTimer: null,
@@ -87,8 +86,6 @@
     orderDate: document.getElementById("oc-order-date"),
     itemsContainer: document.getElementById("oc-items-container"),
     addItemBtn: document.getElementById("oc-add-item-btn"),
-    slotChips: document.getElementById("oc-slot-chips"),
-    deliverySlotCustom: document.getElementById("oc-delivery-slot-custom"),
     orderTotal: document.getElementById("oc-order-total"),
     orderAdvance: document.getElementById("oc-order-advance"),
     orderAdvMode: document.getElementById("oc-order-adv-mode"),
@@ -163,6 +160,20 @@
   }
 
   function todayIsoDate() {
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date());
+      const y = parts.find((p) => p.type === "year")?.value;
+      const m = parts.find((p) => p.type === "month")?.value;
+      const d = parts.find((p) => p.type === "day")?.value;
+      if (y && m && d) return `${y}-${m}-${d}`;
+    } catch (_) {
+      // Fallback to local clock if Intl timezone is unavailable
+    }
     const now = new Date();
     const y = now.getFullYear();
     const m = String(now.getMonth() + 1).padStart(2, "0");
@@ -347,8 +358,7 @@
 
         const catBadge = o.category ? '<span class="badge badge-cat">' + esc(o.category) + "</span>" : "";
         const slipDate = o.order_date ? formatDate(o.order_date + "T00:00:00") : formatDate(o.created_at);
-        const deliveryParts = [o.expected_date ? formatDate(o.expected_date + "T00:00:00") : "", o.delivery_slot || ""].filter(Boolean);
-        const deliveryText = deliveryParts.length ? deliveryParts.join(" • ") : "";
+        const deliveryText = o.expected_date ? formatDate(o.expected_date + "T00:00:00") : "";
 
         return (
           '<article class="card">' +
@@ -594,20 +604,6 @@
       .join("");
   }
 
-  function setDeliverySlot(slotValue) {
-    state.selectedSlot = slotValue;
-    els.slotChips.querySelectorAll(".tap-chip").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.slot === slotValue);
-    });
-    if (slotValue === "__custom__") {
-      els.deliverySlotCustom.classList.remove("hidden");
-      els.deliverySlotCustom.focus();
-    } else {
-      els.deliverySlotCustom.classList.add("hidden");
-      els.deliverySlotCustom.value = "";
-    }
-  }
-
   function resetNewOrderFormState() {
     els.newOrderForm.reset();
     els.selectedCustomerId.value = "";
@@ -616,7 +612,6 @@
     els.orderDate.value = todayIsoDate();
     state.formItems = [createEmptyItem()];
     renderFormItems();
-    setDeliverySlot("");
     setCustomerMode("existing");
   }
 
@@ -880,13 +875,6 @@
     }
   });
 
-  els.slotChips.addEventListener("click", (e) => {
-    const chip = e.target.closest(".tap-chip");
-    if (!chip) return;
-    const slot = chip.dataset.slot;
-    setDeliverySlot(state.selectedSlot === slot ? "" : slot);
-  });
-
   els.newOrderForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     const itemsPayload = state.formItems.map((item) => ({
@@ -900,11 +888,6 @@
       unit: "pcs",
     }));
 
-    const deliverySlot =
-      state.selectedSlot === "__custom__"
-        ? els.deliverySlotCustom.value.trim()
-        : state.selectedSlot;
-
     const payload = {
       order_number: els.orderNumber.value.trim(),
       order_date: els.orderDate.value,
@@ -913,7 +896,6 @@
       advance_paid: els.orderAdvance.value || 0,
       payment_mode: els.orderAdvMode.value,
       expected_date: els.orderExpected.value,
-      delivery_slot: deliverySlot,
       notes: els.orderNotes.value,
     };
 

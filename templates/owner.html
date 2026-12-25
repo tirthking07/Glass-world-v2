@@ -144,16 +144,10 @@
               </div>
             </div>
 
-            <div class="form-row">
-              <div class="field">
-                <label for="oc-order-number">Order / Slip No.</label>
-                <input id="oc-order-number" class="input" type="text" placeholder="e.g., 4416 or JobWork">
-                <span class="field-hint">Editable. Leave blank for auto-number.</span>
-              </div>
-              <div class="field">
-                <label for="oc-order-date">Order Date</label>
-                <input id="oc-order-date" class="input" type="date" required>
-              </div>
+            <div class="field">
+              <label for="oc-order-number">Order / Slip No.</label>
+              <input id="oc-order-number" class="input" type="text" placeholder="e.g., 4416 or JobWork">
+              <span class="field-hint">Editable. Leave blank for auto-number.</span>
             </div>
 
             <div class="field">
@@ -173,31 +167,24 @@
               </div>
             </div>
 
+            <div class="field">
+              <label for="oc-order-adv-mode">Advance Mode</label>
+              <select id="oc-order-adv-mode" class="select">
+                <option value="Cash">Cash</option>
+                <option value="UPI">UPI</option>
+                <option value="Bank">Bank</option>
+              </select>
+            </div>
+
             <div class="form-row">
               <div class="field">
-                <label for="oc-order-adv-mode">Advance Mode</label>
-                <select id="oc-order-adv-mode" class="select">
-                  <option value="Cash">Cash</option>
-                  <option value="UPI">UPI</option>
-                  <option value="Bank">Bank</option>
-                </select>
+                <label for="oc-order-date">Order Placed Date</label>
+                <input id="oc-order-date" class="input" type="date" required>
               </div>
               <div class="field">
                 <label for="oc-order-expected">Delivery Date (optional)</label>
                 <input id="oc-order-expected" class="input" type="date">
               </div>
-            </div>
-
-            <div class="field">
-              <label>Delivery Time Slot (optional)</label>
-              <div id="oc-slot-chips" class="tap-chips">
-                <button type="button" class="tap-chip" data-slot="Morning (સવારે)">Morning (સવારે)</button>
-                <button type="button" class="tap-chip" data-slot="Afternoon (બપોરે)">Afternoon (બપોરે)</button>
-                <button type="button" class="tap-chip" data-slot="2:00 PM (૨ વાગે)">2:00 PM (૨ વાગે)</button>
-                <button type="button" class="tap-chip" data-slot="Evening (સાંજે)">Evening (સાંજે)</button>
-                <button type="button" class="tap-chip" data-slot="__custom__">Custom time</button>
-              </div>
-              <input id="oc-delivery-slot-custom" class="input hidden" type="text" placeholder="Type custom time, e.g., 4:30 PM" style="margin-top:8px;">
             </div>
 
             <div class="field">

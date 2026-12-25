@@ -245,14 +245,9 @@
         <div class="inv-box">
           <div class="inv-box-label">Order &amp; Delivery Details</div>
           <div>Order Date: <strong>{{ order_date | fmt_date }}</strong></div>
-          {% if order.expected_date or order.delivery_slot %}
+          {% if order.expected_date %}
           <div style="margin-top:4px;">
-            Delivery:
-            <strong>
-              {% if order.expected_date %}{{ order.expected_date | fmt_date }}{% endif %}
-              {% if order.expected_date and order.delivery_slot %} &bull; {% endif %}
-              {% if order.delivery_slot %}{{ order.delivery_slot }}{% endif %}
-            </strong>
+            Delivery Date: <strong>{{ order.expected_date | fmt_date }}</strong>
           </div>
           {% endif %}
         </div>

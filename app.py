@@ -305,8 +305,7 @@ def _run_safe_migrations() -> None:
         ("size_note", "VARCHAR(120)", "''"),
         ("quantity", "INTEGER", "1"),
         ("unit", "VARCHAR(16)", "'pcs'"),
-        ("order_date", "VARCHAR(20)", "''"),
-        ("delivery_slot", "VARCHAR(64)", "''"),
+        ("order_date", "DATE", "NULL"),
         ("items_json", "TEXT", "'[]'"),
     ]
 
@@ -318,6 +317,22 @@ def _run_safe_migrations() -> None:
                         f"ALTER TABLE orders ADD COLUMN IF NOT EXISTS {col_name} {col_type} DEFAULT {default_sql}"
                     )
                 )
+            # Safely convert legacy VARCHAR order_date column to DATE if present
+            col_type_row = conn.execute(
+                text(
+                    "SELECT data_type FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'orders' AND column_name = 'order_date'"
+                )
+            ).fetchone()
+            if col_type_row and str(col_type_row[0]).lower() in ("character varying", "text", "varchar"):
+                conn.execute(text("ALTER TABLE orders ALTER COLUMN order_date DROP DEFAULT"))
+                conn.execute(
+                    text(
+                        "ALTER TABLE orders ALTER COLUMN order_date TYPE DATE "
+                        "USING NULLIF(TRIM(order_date), '')::date"
+                    )
+                )
+
             conn.execute(text("ALTER TABLE orders ALTER COLUMN order_number TYPE VARCHAR(64)"))
             conn.execute(text("ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_order_number_key"))
 

@@ -1,6 +1,6 @@
 """Database models and helper utilities for the Order Tracking & Payment Ledger PWA."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 import json
 import os
@@ -9,6 +9,7 @@ from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash
 
 db = SQLAlchemy()
+IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
 ORDER_STATUSES = ["Order Received", "In Progress", "Ready", "Delivered"]
 PAYMENT_MODES = ["Cash", "UPI", "Bank"]
@@ -26,6 +27,11 @@ ORDER_CATEGORIES = [
 def utcnow_naive() -> datetime:
     """Return current UTC time as a naive datetime for consistent DB storage."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def ist_today():
+    """Return today's date in IST (Asia/Kolkata)."""
+    return datetime.now(IST_TZ).date()
 
 
 def to_decimal(value) -> Decimal:
@@ -116,13 +122,12 @@ class Order(db.Model):
     size_note = db.Column(db.String(120), nullable=True, default="")
     quantity = db.Column(db.Integer, nullable=False, default=1)
     unit = db.Column(db.String(16), nullable=False, default="pcs")
-    order_date = db.Column(db.String(20), nullable=True, default="")
+    order_date = db.Column(db.Date, nullable=True, default=ist_today)
     total_amount = db.Column(db.Numeric(12, 2), nullable=False)
     paid_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     due_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     status = db.Column(db.String(32), nullable=False, default="Order Received")
     expected_date = db.Column(db.String(20), nullable=True, default="")
-    delivery_slot = db.Column(db.String(64), nullable=True, default="")
     notes = db.Column(db.Text, nullable=True, default="")
     items_json = db.Column(db.Text, nullable=True, default="[]")
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow_naive, index=True)
@@ -178,8 +183,12 @@ class Order(db.Model):
 
     def effective_order_date(self) -> str:
         """Return stored slip order_date or fallback to created_at YYYY-MM-DD."""
-        if self.order_date:
-            return self.order_date
+        if self.order_date is not None:
+            if hasattr(self.order_date, "strftime"):
+                return self.order_date.strftime("%Y-%m-%d")
+            text = str(self.order_date).strip()
+            if text:
+                return text
         if self.created_at:
             return self.created_at.strftime("%Y-%m-%d")
         return ""
@@ -202,7 +211,6 @@ class Order(db.Model):
             "due_amount": money_float(self.due_amount),
             "status": self.status,
             "expected_date": self.expected_date or "",
-            "delivery_slot": self.delivery_slot or "",
             "notes": self.notes or "",
             "items": items,
             "created_at": iso_dt(self.created_at),

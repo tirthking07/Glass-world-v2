@@ -224,8 +224,7 @@
 
         const catBadge = o.category ? '<span class="badge badge-cat">' + esc(o.category) + "</span>" : "";
         const slipDate = o.order_date ? formatDate(o.order_date + "T00:00:00") : formatDate(o.created_at);
-        const deliveryParts = [o.expected_date ? formatDate(o.expected_date + "T00:00:00") : "", o.delivery_slot || ""].filter(Boolean);
-        const deliveryText = deliveryParts.length ? deliveryParts.join(" • ") : "";
+        const deliveryText = o.expected_date ? formatDate(o.expected_date + "T00:00:00") : "";
 
         return (
           '<article class="card">' +

@@ -1,6 +1,6 @@
 """Owner Console API endpoints for managing customers, orders, payments, and settings."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 import json
 from flask import Blueprint, jsonify, request
@@ -17,6 +17,7 @@ from models import (
     db,
     generate_next_order_number,
     get_or_create_settings,
+    ist_today,
     serialize_payments_with_balance,
     to_decimal,
     utcnow_naive,
@@ -303,11 +304,21 @@ def owner_create_order():
     order_number = custom_order_number or generate_next_order_number()
 
     raw_order_date = str(data.get("order_date") or "").strip()[:20]
-    order_dt = _parse_payment_datetime(raw_order_date)
-    effective_order_date = raw_order_date or order_dt.strftime("%Y-%m-%d")
+    if raw_order_date:
+        try:
+            parsed_order_date = date.fromisoformat(raw_order_date)
+        except ValueError:
+            return json_error("Order Placed Date must be in YYYY-MM-DD format.")
+    else:
+        parsed_order_date = ist_today()
+
+    today_ist = ist_today()
+    if parsed_order_date == today_ist:
+        order_dt = utcnow_naive()
+    else:
+        order_dt = datetime(parsed_order_date.year, parsed_order_date.month, parsed_order_date.day, 12, 0, 0)
 
     expected_date = str(data.get("expected_date") or "").strip()[:20]
-    delivery_slot = str(data.get("delivery_slot") or "").strip()[:64]
     notes = str(data.get("notes") or "").strip()
 
     assigned_pin = None
@@ -352,13 +363,12 @@ def owner_create_order():
         size_note=summary_size,
         quantity=total_qty,
         unit=first_item["unit"],
-        order_date=effective_order_date,
+        order_date=parsed_order_date,
         total_amount=total_amount,
         paid_amount=advance_paid,
         due_amount=total_amount - advance_paid,
         status="Order Received",
         expected_date=expected_date,
-        delivery_slot=delivery_slot,
         notes=notes,
         items_json=json.dumps(items),
         created_at=order_dt,

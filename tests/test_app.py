@@ -9,7 +9,7 @@ import unittest
 from werkzeug.security import check_password_hash
 
 from app import _resolve_database_uri, create_app
-from models import Customer, Order, Payment, db
+from models import Customer, Order, Payment, db, ist_today
 
 
 class LedgerAppTestCase(unittest.TestCase):
@@ -384,10 +384,16 @@ class LedgerAppTestCase(unittest.TestCase):
         self.assertIn("Order Bill", stmt_html)
         self.assertIn("Payment", stmt_html)
 
-    def test_custom_order_numbers_multi_item_slots_and_bill_rendering(self):
+    def test_custom_order_numbers_multi_item_order_date_and_bill_rendering(self):
         self._login_owner("admin", "1234")
 
-        # 1. Custom numeric slip #4416 with backdated order_date and Gujarati/English slot
+        # Verify Owner Console HTML no longer contains delivery slot UI
+        owner_html = self.owner_client.get("/owner-app").get_data(as_text=True)
+        self.assertNotIn("oc-slot-chips", owner_html)
+        self.assertNotIn("Delivery Time Slot", owner_html)
+        self.assertIn("Order Placed Date", owner_html)
+
+        # 1. Custom numeric slip #4416 with backdated order_date
         r1 = self.owner_client.post(
             "/api/owner/orders",
             json={
@@ -406,7 +412,6 @@ class LedgerAppTestCase(unittest.TestCase):
                 "total_amount": 8400,
                 "advance_paid": 2400,
                 "expected_date": "2026-12-26",
-                "delivery_slot": "2:00 PM (૨ વાગે)",
             },
         )
         self.assertEqual(r1.status_code, 201)
@@ -415,13 +420,14 @@ class LedgerAppTestCase(unittest.TestCase):
         self.assertEqual(o1["order_date"], "2026-12-20")
         self.assertEqual(o1["category"], "Frosting / Acid")
         self.assertEqual(o1["quantity"], 14)
-        self.assertEqual(o1["delivery_slot"], "2:00 PM (૨ વાગે)")
+        self.assertNotIn("delivery_slot", o1)
+        self.assertNotIn("delivery_time", o1)
 
         # Dashboard suggests next numeric slip 4417
         dash = self.owner_client.get("/api/owner/dashboard").get_json()
         self.assertEqual(dash["next_order_number"], "4417")
 
-        # 2. Two separate orders sharing non-unique label "JobWork", including multi-item order
+        # 2. Two separate orders sharing non-unique label "JobWork", defaulting order_date to IST today
         jw1 = self.owner_client.post(
             "/api/owner/orders",
             json={
@@ -443,12 +449,12 @@ class LedgerAppTestCase(unittest.TestCase):
                 ],
                 "total_amount": 1800,
                 "expected_date": "2026-12-27",
-                "delivery_slot": "Evening (સાંજે)",
             },
         )
         self.assertEqual(jw1.status_code, 201)
         jw1_order = jw1.get_json()["order"]
         self.assertEqual(jw1_order["order_number"], "JobWork")
+        self.assertEqual(jw1_order["order_date"], ist_today().strftime("%Y-%m-%d"))
         self.assertEqual(jw1_order["quantity"], 4)
         self.assertEqual(len(jw1_order["items"]), 2)
 
@@ -456,6 +462,7 @@ class LedgerAppTestCase(unittest.TestCase):
             "/api/owner/orders",
             json={
                 "order_number": "JobWork",
+                "order_date": "2027-01-05",
                 "customer_id": o1["customer_id"],
                 "items": [
                     {
@@ -469,15 +476,17 @@ class LedgerAppTestCase(unittest.TestCase):
         )
         self.assertEqual(jw2.status_code, 201)
         self.assertEqual(jw2.get_json()["order"]["order_number"], "JobWork")
+        self.assertEqual(jw2.get_json()["order"]["order_date"], "2027-01-05")
 
-        # Bill renders multi-item categories, sizes, quantities, order_date, and delivery_slot
+        # Bill renders multi-item categories, sizes, quantities, order_date, and delivery date without slots
         bill_html = self.owner_client.get(f"/bill/{jw1_order['id']}").get_data(as_text=True)
         self.assertIn("#JobWork", bill_html)
         self.assertIn("Fluted / Reeding", bill_html)
         self.assertIn("5mm grey small fluted", bill_html)
         self.assertIn("24 x 48 inch", bill_html)
         self.assertIn("5mm grey Ref", bill_html)
-        self.assertIn("Evening (સાંજે)", bill_html)
+        self.assertIn("27 Dec 2026", bill_html)
+        self.assertNotIn("સાંજે", bill_html)
 
     def test_safe_sqlite_migration_preserves_data_and_relaxes_unique_index(self):
         legacy_dir = tempfile.TemporaryDirectory()

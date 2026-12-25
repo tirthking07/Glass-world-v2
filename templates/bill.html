@@ -227,7 +227,7 @@
         </div>
         <div class="inv-title-box">
           <div class="inv-tag">Bill / Invoice</div>
-          <div class="inv-num">{{ order.order_number }}</div>
+          <div class="inv-num">#{{ order.order_number }}</div>
           <div style="margin-top:6px;">
             <span class="badge {% if order.status == 'In Progress' %}badge-progress{% elif order.status == 'Ready' %}badge-ready{% elif order.status == 'Delivered' %}badge-delivered{% else %}badge-received{% endif %}">
               {{ order.status }}
@@ -243,10 +243,17 @@
           <div style="color:#475569;margin-top:2px;">Phone: {{ customer.phone }}</div>
         </div>
         <div class="inv-box">
-          <div class="inv-box-label">Order Details</div>
-          <div>Order Date: <strong>{{ order.created_at | fmt_date }}</strong></div>
-          {% if order.expected_date %}
-          <div style="margin-top:2px;">Expected Date: <strong>{{ order.expected_date }}</strong></div>
+          <div class="inv-box-label">Order &amp; Delivery Details</div>
+          <div>Order Date: <strong>{{ order_date | fmt_date }}</strong></div>
+          {% if order.expected_date or order.delivery_slot %}
+          <div style="margin-top:4px;">
+            Delivery:
+            <strong>
+              {% if order.expected_date %}{{ order.expected_date | fmt_date }}{% endif %}
+              {% if order.expected_date and order.delivery_slot %} &bull; {% endif %}
+              {% if order.delivery_slot %}{{ order.delivery_slot }}{% endif %}
+            </strong>
+          </div>
           {% endif %}
         </div>
       </section>
@@ -254,20 +261,37 @@
       <table class="inv-table">
         <thead>
           <tr>
-            <th>Work / Item Description</th>
+            <th>Category</th>
+            <th>Item Detail / Size</th>
+            <th class="num">Qty</th>
             <th class="num">Amount</th>
           </tr>
         </thead>
         <tbody>
+          {% for it in items %}
           <tr>
             <td>
-              <div style="font-weight:700;">{{ order.description }}</div>
-              {% if order.notes %}
+              {% if it.category %}
+              <span class="badge badge-cat">{{ it.category }}</span>
+              {% else %}
+              <span>-</span>
+              {% endif %}
+            </td>
+            <td>
+              <div style="font-weight:700;">{{ it.detail }}</div>
+              {% if it.size_note %}
+              <div style="font-size:0.86rem;color:#475569;margin-top:2px;">Size: {{ it.size_note }}</div>
+              {% endif %}
+              {% if loop.last and order.notes %}
               <div style="font-size:0.86rem;color:#475569;margin-top:4px;">Note: {{ order.notes }}</div>
               {% endif %}
             </td>
-            <td class="num">{{ total_amount | inr }}</td>
+            <td class="num">{{ it.quantity }} {{ it.unit }}</td>
+            {% if loop.first %}
+            <td class="num" rowspan="{{ items | length }}" style="vertical-align:middle;">{{ total_amount | inr }}</td>
+            {% endif %}
           </tr>
+          {% endfor %}
         </tbody>
       </table>
 

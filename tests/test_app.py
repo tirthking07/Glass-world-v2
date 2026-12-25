@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 
@@ -212,10 +213,10 @@ class LedgerAppTestCase(unittest.TestCase):
             400,
         )
 
-        # Partial payment of 1500
+        # Partial payment of 1500 (same day / current timestamp)
         pay_res = self.owner_client.post(
             f"/api/owner/orders/{order_id}/payments",
-            json={"amount": 1500, "mode": "Cash", "date": "2026-12-18", "note": "Part payment"},
+            json={"amount": 1500, "mode": "Cash", "note": "Part payment"},
         )
         self.assertEqual(pay_res.status_code, 201)
         self.assertEqual(pay_res.get_json()["order"]["paid_amount"], 3500.0)
@@ -382,6 +383,191 @@ class LedgerAppTestCase(unittest.TestCase):
         self.assertIn("Amit Shah", stmt_html)
         self.assertIn("Order Bill", stmt_html)
         self.assertIn("Payment", stmt_html)
+
+    def test_custom_order_numbers_multi_item_slots_and_bill_rendering(self):
+        self._login_owner("admin", "1234")
+
+        # 1. Custom numeric slip #4416 with backdated order_date and Gujarati/English slot
+        r1 = self.owner_client.post(
+            "/api/owner/orders",
+            json={
+                "order_number": "4416",
+                "order_date": "2026-12-20",
+                "new_customer": {"name": "Kiran Bhai", "phone": "9833333333", "pin": "3333"},
+                "items": [
+                    {
+                        "category": "Frosting / Acid",
+                        "detail": "12mm Tuff frosting",
+                        "size_note": "36 x 72 inch",
+                        "quantity": 14,
+                        "unit": "pcs",
+                    }
+                ],
+                "total_amount": 8400,
+                "advance_paid": 2400,
+                "expected_date": "2026-12-26",
+                "delivery_slot": "2:00 PM (૨ વાગે)",
+            },
+        )
+        self.assertEqual(r1.status_code, 201)
+        o1 = r1.get_json()["order"]
+        self.assertEqual(o1["order_number"], "4416")
+        self.assertEqual(o1["order_date"], "2026-12-20")
+        self.assertEqual(o1["category"], "Frosting / Acid")
+        self.assertEqual(o1["quantity"], 14)
+        self.assertEqual(o1["delivery_slot"], "2:00 PM (૨ વાગે)")
+
+        # Dashboard suggests next numeric slip 4417
+        dash = self.owner_client.get("/api/owner/dashboard").get_json()
+        self.assertEqual(dash["next_order_number"], "4417")
+
+        # 2. Two separate orders sharing non-unique label "JobWork", including multi-item order
+        jw1 = self.owner_client.post(
+            "/api/owner/orders",
+            json={
+                "order_number": "JobWork",
+                "customer_id": o1["customer_id"],
+                "items": [
+                    {
+                        "category": "Fluted / Reeding",
+                        "detail": "5mm grey small fluted",
+                        "size_note": "24 x 48 inch",
+                        "quantity": 2,
+                    },
+                    {
+                        "category": "Grey / Tinted / Reflective",
+                        "detail": "5mm grey Ref",
+                        "size_note": "18 x 36 inch",
+                        "quantity": 2,
+                    },
+                ],
+                "total_amount": 1800,
+                "expected_date": "2026-12-27",
+                "delivery_slot": "Evening (સાંજે)",
+            },
+        )
+        self.assertEqual(jw1.status_code, 201)
+        jw1_order = jw1.get_json()["order"]
+        self.assertEqual(jw1_order["order_number"], "JobWork")
+        self.assertEqual(jw1_order["quantity"], 4)
+        self.assertEqual(len(jw1_order["items"]), 2)
+
+        jw2 = self.owner_client.post(
+            "/api/owner/orders",
+            json={
+                "order_number": "JobWork",
+                "customer_id": o1["customer_id"],
+                "items": [
+                    {
+                        "category": "JobWork",
+                        "detail": "Edge polish 10mm",
+                        "quantity": 6,
+                    }
+                ],
+                "total_amount": 600,
+            },
+        )
+        self.assertEqual(jw2.status_code, 201)
+        self.assertEqual(jw2.get_json()["order"]["order_number"], "JobWork")
+
+        # Bill renders multi-item categories, sizes, quantities, order_date, and delivery_slot
+        bill_html = self.owner_client.get(f"/bill/{jw1_order['id']}").get_data(as_text=True)
+        self.assertIn("#JobWork", bill_html)
+        self.assertIn("Fluted / Reeding", bill_html)
+        self.assertIn("5mm grey small fluted", bill_html)
+        self.assertIn("24 x 48 inch", bill_html)
+        self.assertIn("5mm grey Ref", bill_html)
+        self.assertIn("Evening (સાંજે)", bill_html)
+
+    def test_safe_sqlite_migration_preserves_data_and_relaxes_unique_index(self):
+        legacy_dir = tempfile.TemporaryDirectory()
+        try:
+            legacy_db = Path(legacy_dir.name) / "legacy.db"
+            conn = sqlite3.connect(legacy_db)
+            conn.executescript(
+                """
+                CREATE TABLE app_settings (
+                    id INTEGER PRIMARY KEY,
+                    business_name VARCHAR(120) NOT NULL,
+                    upi_id VARCHAR(120) NOT NULL,
+                    phone VARCHAR(20) NOT NULL,
+                    owner_username VARCHAR(80) NOT NULL,
+                    owner_pin_hash VARCHAR(255) NOT NULL,
+                    updated_at DATETIME NOT NULL
+                );
+                CREATE TABLE customers (
+                    id INTEGER PRIMARY KEY,
+                    name VARCHAR(120) NOT NULL,
+                    phone VARCHAR(20) NOT NULL UNIQUE,
+                    pin_hash VARCHAR(255) NOT NULL,
+                    created_at DATETIME NOT NULL
+                );
+                CREATE TABLE orders (
+                    id INTEGER PRIMARY KEY,
+                    order_number VARCHAR(32) NOT NULL,
+                    customer_id INTEGER NOT NULL,
+                    description TEXT NOT NULL,
+                    total_amount NUMERIC(12, 2) NOT NULL,
+                    paid_amount NUMERIC(12, 2) NOT NULL,
+                    due_amount NUMERIC(12, 2) NOT NULL,
+                    status VARCHAR(32) NOT NULL,
+                    expected_date VARCHAR(20),
+                    notes TEXT,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL
+                );
+                CREATE UNIQUE INDEX ix_orders_order_number ON orders (order_number);
+                CREATE TABLE payments (
+                    id INTEGER PRIMARY KEY,
+                    order_id INTEGER NOT NULL,
+                    customer_id INTEGER NOT NULL,
+                    amount NUMERIC(12, 2) NOT NULL,
+                    mode VARCHAR(20) NOT NULL,
+                    note VARCHAR(255),
+                    created_at DATETIME NOT NULL
+                );
+                INSERT INTO customers VALUES (1, 'Legacy User', '9800000000', 'hash', '2026-12-01 10:00:00');
+                INSERT INTO orders VALUES (1, 'ORD-1001', 1, 'Legacy glass', 1000.00, 0.00, 1000.00, 'Order Received', '', '', '2026-12-01 10:00:00', '2026-12-01 10:00:00');
+                """
+            )
+            conn.commit()
+            conn.close()
+
+            migrated_app = create_app(
+                {
+                    "TESTING": True,
+                    "SQLALCHEMY_DATABASE_URI": f"sqlite:///{legacy_db.as_posix()}",
+                    "SECRET_KEY": "test-secret-key",
+                    "SESSION_COOKIE_SECURE": False,
+                }
+            )
+            client = migrated_app.test_client()
+            client.post("/api/owner/login", json={"username": "admin", "pin": "1234"})
+
+            # Legacy row preserved and new fields defaulted cleanly
+            dash = client.get("/api/owner/dashboard").get_json()
+            self.assertEqual(len(dash["orders"]), 1)
+            self.assertEqual(dash["orders"][0]["order_number"], "ORD-1001")
+            self.assertEqual(dash["orders"][0]["description"], "Legacy glass")
+
+            # Can insert duplicate non-unique order_number after migration
+            for _ in range(2):
+                res = client.post(
+                    "/api/owner/orders",
+                    json={
+                        "order_number": "JobWork",
+                        "customer_id": 1,
+                        "items": [{"category": "JobWork", "detail": "Hole drill", "quantity": 2}],
+                        "total_amount": 300,
+                    },
+                )
+                self.assertEqual(res.status_code, 201)
+
+            with migrated_app.app_context():
+                db.session.remove()
+                db.engine.dispose()
+        finally:
+            legacy_dir.cleanup()
 
 
 if __name__ == "__main__":

@@ -2,11 +2,12 @@
 
 from datetime import datetime
 from decimal import Decimal
+import json
 from flask import Blueprint, jsonify, request
-from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash
 
 from models import (
+    ORDER_CATEGORIES,
     ORDER_STATUSES,
     PAYMENT_MODES,
     Customer,
@@ -141,6 +142,8 @@ def owner_dashboard():
                 "total_orders": len(orders),
                 "total_customers": len(customers),
             },
+            "next_order_number": generate_next_order_number(),
+            "categories": ORDER_CATEGORIES,
             "orders": [o.to_dict(include_customer=True) for o in orders],
             "customers": _build_customer_summaries(customers),
             "payments": all_payments,
@@ -214,15 +217,72 @@ def owner_customer_ledger(customer_id: int):
     )
 
 
+def _parse_qty(raw_qty) -> tuple[int | None, str | None]:
+    """Validate positive integer item quantity."""
+    if raw_qty is None or str(raw_qty).strip() == "":
+        return 1, None
+    try:
+        qty = int(raw_qty)
+    except (TypeError, ValueError):
+        return None, "Quantity must be a whole number."
+    if qty < 1:
+        return None, "Quantity must be at least 1."
+    return qty, None
+
+
+def _normalize_order_items(data: dict) -> tuple[list[dict] | None, str | None]:
+    """Parse either multi-item array or legacy single-item order fields."""
+    raw_items = data.get("items")
+    if isinstance(raw_items, list) and len(raw_items) > 0:
+        items = []
+        for idx, row in enumerate(raw_items, start=1):
+            if not isinstance(row, dict):
+                continue
+            detail = str(row.get("detail") or row.get("order_detail") or row.get("description") or "").strip()
+            if not detail:
+                return None, f"Item #{idx}: Glass / work detail is required."
+            qty, qty_err = _parse_qty(row.get("quantity"))
+            if qty_err:
+                return None, f"Item #{idx}: {qty_err}"
+            items.append(
+                {
+                    "category": str(row.get("category") or "Other").strip()[:64] or "Other",
+                    "detail": detail,
+                    "size_note": str(row.get("size_note") or "").strip()[:120],
+                    "quantity": qty,
+                    "unit": str(row.get("unit") or "pcs").strip()[:16] or "pcs",
+                }
+            )
+        if not items:
+            return None, "Please add at least one item."
+        return items, None
+
+    detail = str(data.get("order_detail") or data.get("description") or "").strip()
+    if not detail:
+        return None, "Item / work description is required."
+    qty, qty_err = _parse_qty(data.get("quantity"))
+    if qty_err:
+        return None, qty_err
+    return [
+        {
+            "category": str(data.get("category") or "Other").strip()[:64] or "Other",
+            "detail": detail,
+            "size_note": str(data.get("size_note") or "").strip()[:120],
+            "quantity": qty,
+            "unit": str(data.get("unit") or "pcs").strip()[:16] or "pcs",
+        }
+    ], None
+
+
 @owner_bp.post("/api/owner/orders")
 @owner_required
 def owner_create_order():
-    """Create an order for an existing customer or inline-created new customer."""
+    """Create an order (single or multi-item) for an existing or inline-created customer."""
     data = request.get_json(silent=True) or {}
 
-    description = str(data.get("description") or "").strip()
-    if not description:
-        return json_error("Item / work description is required.")
+    items, items_err = _normalize_order_items(data)
+    if items_err:
+        return json_error(items_err)
 
     total_amount, total_err = _parse_amount(data.get("total_amount"), "Total amount", allow_zero=False)
     if total_err:
@@ -239,7 +299,15 @@ def owner_create_order():
     if payment_mode not in PAYMENT_MODES:
         payment_mode = "Cash"
 
+    custom_order_number = str(data.get("order_number") or "").strip()[:64]
+    order_number = custom_order_number or generate_next_order_number()
+
+    raw_order_date = str(data.get("order_date") or "").strip()[:20]
+    order_dt = _parse_payment_datetime(raw_order_date)
+    effective_order_date = raw_order_date or order_dt.strftime("%Y-%m-%d")
+
     expected_date = str(data.get("expected_date") or "").strip()[:20]
+    delivery_slot = str(data.get("delivery_slot") or "").strip()[:64]
     notes = str(data.get("notes") or "").strip()
 
     assigned_pin = None
@@ -261,30 +329,42 @@ def owner_create_order():
         if customer is None:
             return json_error("Selected customer not found.", 404)
 
-    order = None
-    for _ in range(3):
-        order_number = generate_next_order_number()
-        order = Order(
-            order_number=order_number,
-            customer_id=customer.id,
-            description=description,
-            total_amount=total_amount,
-            paid_amount=advance_paid,
-            due_amount=total_amount - advance_paid,
-            status="Order Received",
-            expected_date=expected_date,
-            notes=notes,
+    first_item = items[0]
+    if len(items) == 1:
+        summary_desc = first_item["detail"]
+        summary_size = first_item["size_note"]
+        summary_cat = first_item["category"]
+        total_qty = first_item["quantity"]
+    else:
+        summary_desc = " + ".join(
+            f"{it['detail']} ({it['quantity']} {it['unit']})" for it in items
         )
-        db.session.add(order)
-        try:
-            db.session.flush()
-            break
-        except IntegrityError:
-            db.session.rollback()
-            order = None
+        summary_size = ""
+        unique_cats = list(dict.fromkeys(it["category"] for it in items if it["category"]))
+        summary_cat = unique_cats[0] if len(unique_cats) == 1 else "Multiple"
+        total_qty = sum(it["quantity"] for it in items)
 
-    if order is None:
-        return json_error("Could not allocate order number. Please try again.", 500)
+    order = Order(
+        order_number=order_number,
+        customer_id=customer.id,
+        category=summary_cat,
+        description=summary_desc,
+        size_note=summary_size,
+        quantity=total_qty,
+        unit=first_item["unit"],
+        order_date=effective_order_date,
+        total_amount=total_amount,
+        paid_amount=advance_paid,
+        due_amount=total_amount - advance_paid,
+        status="Order Received",
+        expected_date=expected_date,
+        delivery_slot=delivery_slot,
+        notes=notes,
+        items_json=json.dumps(items),
+        created_at=order_dt,
+    )
+    db.session.add(order)
+    db.session.flush()
 
     if advance_paid > Decimal("0.00"):
         db.session.add(
@@ -294,6 +374,7 @@ def owner_create_order():
                 amount=advance_paid,
                 mode=payment_mode,
                 note="Advance payment",
+                created_at=order_dt,
             )
         )
 

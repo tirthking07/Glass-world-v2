@@ -9,6 +9,26 @@
     Ready: { next: "Delivered", label: "Mark Delivered", btnClass: "btn-success" },
   };
   const ALL_STATUSES = ["Order Received", "In Progress", "Ready", "Delivered"];
+  const CATEGORIES = [
+    "Toughened (Tuff)",
+    "Frosting / Acid",
+    "Fluted / Reeding",
+    "Grey / Tinted / Reflective",
+    "Mirror",
+    "JobWork",
+    "Other",
+  ];
+
+  function createEmptyItem() {
+    return {
+      category: "Toughened (Tuff)",
+      customCategory: "",
+      detail: "",
+      size_note: "",
+      quantity: 1,
+      unit: "pcs",
+    };
+  }
 
   let state = {
     authenticated: false,
@@ -18,6 +38,10 @@
     orders: [],
     customers: [],
     settings: {},
+    nextOrderNumber: "ORD-1001",
+    orderNumberEdited: false,
+    selectedSlot: "",
+    formItems: [createEmptyItem()],
     isFetching: false,
     pollTimer: null,
   };
@@ -59,7 +83,12 @@
     newCustPhone: document.getElementById("oc-new-cust-phone"),
     newCustPin: document.getElementById("oc-new-cust-pin"),
     newOrderForm: document.getElementById("oc-new-order-form"),
-    orderDesc: document.getElementById("oc-order-desc"),
+    orderNumber: document.getElementById("oc-order-number"),
+    orderDate: document.getElementById("oc-order-date"),
+    itemsContainer: document.getElementById("oc-items-container"),
+    addItemBtn: document.getElementById("oc-add-item-btn"),
+    slotChips: document.getElementById("oc-slot-chips"),
+    deliverySlotCustom: document.getElementById("oc-delivery-slot-custom"),
     orderTotal: document.getElementById("oc-order-total"),
     orderAdvance: document.getElementById("oc-order-advance"),
     orderAdvMode: document.getElementById("oc-order-adv-mode"),
@@ -245,7 +274,10 @@
       if (ALL_STATUSES.includes(filter) && o.status !== filter) return false;
 
       if (query) {
-        const hay = `${o.order_number} ${o.customer_name || ""} ${o.customer_phone || ""} ${o.description || ""}`.toLowerCase();
+        const itemsText = (o.items || [])
+          .map((it) => `${it.category || ""} ${it.detail || ""} ${it.size_note || ""}`)
+          .join(" ");
+        const hay = `${o.order_number} ${o.category || ""} ${o.customer_name || ""} ${o.customer_phone || ""} ${o.description || ""} ${o.size_note || ""} ${itemsText}`.toLowerCase();
         if (!hay.includes(query)) return false;
       }
       return true;
@@ -282,23 +314,62 @@
           (st) => '<option value="' + esc(st) + '"' + (st === o.status ? " selected" : "") + ">" + esc(st) + "</option>"
         ).join("");
 
+        const items = Array.isArray(o.items) && o.items.length ? o.items : [{
+          category: o.category || "",
+          detail: o.description || "",
+          size_note: o.size_note || "",
+          quantity: o.quantity || 1,
+          unit: o.unit || "pcs",
+        }];
+        const isMulti = items.length > 1;
+        const itemsHtml =
+          '<div class="order-items-list">' +
+          items
+            .map((it) => {
+              const catChip =
+                it.category && (isMulti || it.category !== o.category)
+                  ? '<span class="badge badge-cat">' + esc(it.category) + "</span>"
+                  : "";
+              const sizeText = it.size_note ? "<span>Size: <strong>" + esc(it.size_note) + "</strong></span>" : "";
+              return (
+                '<div class="order-item-pill">' +
+                '<div class="order-item-main">' + esc(it.detail) + "</div>" +
+                '<div class="order-item-sub">' +
+                catChip +
+                "<span>Qty: <strong>" + esc(it.quantity) + " " + esc(it.unit || "pcs") + "</strong></span>" +
+                sizeText +
+                "</div>" +
+                "</div>"
+              );
+            })
+            .join("") +
+          "</div>";
+
+        const catBadge = o.category ? '<span class="badge badge-cat">' + esc(o.category) + "</span>" : "";
+        const slipDate = o.order_date ? formatDate(o.order_date + "T00:00:00") : formatDate(o.created_at);
+        const deliveryParts = [o.expected_date ? formatDate(o.expected_date + "T00:00:00") : "", o.delivery_slot || ""].filter(Boolean);
+        const deliveryText = deliveryParts.length ? deliveryParts.join(" • ") : "";
+
         return (
           '<article class="card">' +
           '<div class="order-head">' +
           "<div>" +
-          '<div class="order-num">' + esc(o.order_number) + " &bull; " + esc(o.customer_name) + "</div>" +
-          '<div class="order-date">' + esc(o.customer_phone) + " &bull; " + esc(formatDate(o.created_at)) + "</div>" +
+          '<div class="order-num">#' + esc(o.order_number) + " &bull; " + esc(o.customer_name) + "</div>" +
+          '<div class="order-date">' + esc(o.customer_phone) + " &bull; Order Date: " + esc(slipDate) + "</div>" +
           "</div>" +
+          '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">' +
           '<span class="badge ' + statusBadgeClass(o.status) + '">' + esc(o.status) + "</span>" +
+          catBadge +
           "</div>" +
-          '<div class="order-desc">' + esc(o.description) + "</div>" +
+          "</div>" +
+          itemsHtml +
           '<div class="order-meta">' +
           "<span>Total: <strong>" + formatMoney(o.total_amount) + "</strong></span>" +
           "<span>Paid: <strong style='color:var(--green);'>" + formatMoney(o.paid_amount) + "</strong></span>" +
           '<span class="badge ' + (due > 0 ? "badge-due" : "badge-paid") + '">' +
           (due > 0 ? "Due: " + formatMoney(due) : "Paid") +
           "</span>" +
-          (o.expected_date ? "<span>Exp: <strong>" + esc(o.expected_date) + "</strong></span>" : "") +
+          (deliveryText ? "<span>Delivery: <strong>" + esc(deliveryText) + "</strong></span>" : "") +
           "</div>" +
           (o.notes ? '<div class="order-notes">Note: ' + esc(o.notes) + "</div>" : "") +
           '<div class="oc-order-actions">' +
@@ -414,6 +485,15 @@
       state.orders = data.orders || [];
       state.customers = data.customers || [];
       state.settings = data.settings || {};
+      if (data.next_order_number) {
+        state.nextOrderNumber = data.next_order_number;
+      }
+      if (!state.orderNumberEdited && els.orderNumber) {
+        els.orderNumber.value = state.nextOrderNumber;
+      }
+      if (els.orderDate && !els.orderDate.value) {
+        els.orderDate.value = todayIsoDate();
+      }
 
       if (state.settings.business_name) {
         els.headerBusiness.textContent = state.settings.business_name;
@@ -466,11 +546,87 @@
     els.authView.classList.remove("hidden");
   }
 
+  function renderFormItems() {
+    els.itemsContainer.innerHTML = state.formItems
+      .map((item, idx) => {
+        const chipsHtml = CATEGORIES.map((cat) => {
+          const active = item.category === cat ? " active" : "";
+          return '<button type="button" class="tap-chip oc-item-cat-chip' + active + '" data-idx="' + idx + '" data-cat="' + esc(cat) + '">' + esc(cat) + "</button>";
+        }).join("");
+
+        const showCustom = item.category === "Other";
+        const removeBtn =
+          state.formItems.length > 1
+            ? '<button type="button" class="oc-remove-item-btn" data-idx="' + idx + '">Remove</button>'
+            : "";
+
+        return (
+          '<div class="oc-item-card" data-idx="' + idx + '">' +
+          '<div class="oc-item-head">' +
+          '<span class="oc-item-title">Item #' + (idx + 1) + "</span>" +
+          removeBtn +
+          "</div>" +
+          '<div class="field">' +
+          "<label>Category / Glass Type</label>" +
+          '<div class="tap-chips">' + chipsHtml + "</div>" +
+          '<input type="text" class="input oc-item-custom-cat' + (showCustom ? "" : " hidden") + '" data-idx="' + idx + '" value="' + esc(item.customCategory) + '" placeholder="Type custom glass category" style="margin-top:8px;">' +
+          "</div>" +
+          '<div class="field">' +
+          '<label for="oc-item-detail-' + idx + '">Order Detail</label>' +
+          '<input id="oc-item-detail-' + idx + '" type="text" class="input oc-item-detail" data-idx="' + idx + '" value="' + esc(item.detail) + '" placeholder="e.g., 12mm Tuff frosting, 5mm grey small fluted" required>' +
+          "</div>" +
+          '<div class="form-row">' +
+          '<div class="field" style="margin-bottom:0;">' +
+          '<label for="oc-item-size-' + idx + '">Size / Dimensions (optional)</label>' +
+          '<input id="oc-item-size-' + idx + '" type="text" class="input oc-item-size" data-idx="' + idx + '" value="' + esc(item.size_note) + '" placeholder="e.g., 36 x 72 inch">' +
+          "</div>" +
+          '<div class="field" style="margin-bottom:0;">' +
+          '<label for="oc-item-qty-' + idx + '">Quantity</label>' +
+          '<div class="qty-wrap">' +
+          '<input id="oc-item-qty-' + idx + '" type="number" min="1" step="1" inputmode="numeric" class="input oc-item-qty" data-idx="' + idx + '" value="' + esc(item.quantity) + '" required>' +
+          '<span class="qty-unit-badge">pcs</span>' +
+          "</div>" +
+          "</div>" +
+          "</div>" +
+          "</div>"
+        );
+      })
+      .join("");
+  }
+
+  function setDeliverySlot(slotValue) {
+    state.selectedSlot = slotValue;
+    els.slotChips.querySelectorAll(".tap-chip").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.slot === slotValue);
+    });
+    if (slotValue === "__custom__") {
+      els.deliverySlotCustom.classList.remove("hidden");
+      els.deliverySlotCustom.focus();
+    } else {
+      els.deliverySlotCustom.classList.add("hidden");
+      els.deliverySlotCustom.value = "";
+    }
+  }
+
+  function resetNewOrderFormState() {
+    els.newOrderForm.reset();
+    els.selectedCustomerId.value = "";
+    state.orderNumberEdited = false;
+    els.orderNumber.value = state.nextOrderNumber || "";
+    els.orderDate.value = todayIsoDate();
+    state.formItems = [createEmptyItem()];
+    renderFormItems();
+    setDeliverySlot("");
+    setCustomerMode("existing");
+  }
+
   async function enterAppState() {
     state.authenticated = true;
     els.bootView.classList.add("hidden");
     els.authView.classList.add("hidden");
     els.appView.classList.remove("hidden");
+    els.orderDate.value = todayIsoDate();
+    renderFormItems();
     switchTab(state.activeTab);
     await loadDashboard(false);
     startPolling();
@@ -673,14 +829,91 @@
     renderCustomerPicker();
   });
 
+  els.orderNumber.addEventListener("input", () => {
+    state.orderNumberEdited = true;
+  });
+
+  els.addItemBtn.addEventListener("click", () => {
+    state.formItems.push(createEmptyItem());
+    renderFormItems();
+  });
+
+  els.itemsContainer.addEventListener("click", (e) => {
+    const catBtn = e.target.closest(".oc-item-cat-chip");
+    if (catBtn) {
+      const idx = Number(catBtn.dataset.idx);
+      const cat = catBtn.dataset.cat;
+      if (!state.formItems[idx]) return;
+      state.formItems[idx].category = cat;
+      const card = catBtn.closest(".oc-item-card");
+      card.querySelectorAll(".oc-item-cat-chip").forEach((b) => b.classList.toggle("active", b === catBtn));
+      const customInp = card.querySelector(".oc-item-custom-cat");
+      if (customInp) {
+        customInp.classList.toggle("hidden", cat !== "Other");
+        if (cat === "Other") customInp.focus();
+      }
+      return;
+    }
+
+    const remBtn = e.target.closest(".oc-remove-item-btn");
+    if (remBtn) {
+      const idx = Number(remBtn.dataset.idx);
+      if (state.formItems.length > 1) {
+        state.formItems.splice(idx, 1);
+        renderFormItems();
+      }
+    }
+  });
+
+  els.itemsContainer.addEventListener("input", (e) => {
+    const idx = Number(e.target.dataset.idx);
+    const item = state.formItems[idx];
+    if (!item) return;
+    if (e.target.classList.contains("oc-item-custom-cat")) {
+      item.customCategory = e.target.value;
+    } else if (e.target.classList.contains("oc-item-detail")) {
+      item.detail = e.target.value;
+    } else if (e.target.classList.contains("oc-item-size")) {
+      item.size_note = e.target.value;
+    } else if (e.target.classList.contains("oc-item-qty")) {
+      item.quantity = Math.max(1, parseInt(e.target.value || "1", 10) || 1);
+    }
+  });
+
+  els.slotChips.addEventListener("click", (e) => {
+    const chip = e.target.closest(".tap-chip");
+    if (!chip) return;
+    const slot = chip.dataset.slot;
+    setDeliverySlot(state.selectedSlot === slot ? "" : slot);
+  });
+
   els.newOrderForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const itemsPayload = state.formItems.map((item) => ({
+      category:
+        item.category === "Other" && item.customCategory.trim()
+          ? item.customCategory.trim()
+          : item.category,
+      detail: item.detail,
+      size_note: item.size_note,
+      quantity: item.quantity,
+      unit: "pcs",
+    }));
+
+    const deliverySlot =
+      state.selectedSlot === "__custom__"
+        ? els.deliverySlotCustom.value.trim()
+        : state.selectedSlot;
+
     const payload = {
-      description: els.orderDesc.value,
+      order_number: els.orderNumber.value.trim(),
+      order_date: els.orderDate.value,
+      items: itemsPayload,
       total_amount: els.orderTotal.value,
       advance_paid: els.orderAdvance.value || 0,
       payment_mode: els.orderAdvMode.value,
       expected_date: els.orderExpected.value,
+      delivery_slot: deliverySlot,
       notes: els.orderNotes.value,
     };
 
@@ -701,13 +934,11 @@
         method: "POST",
         body: JSON.stringify(payload),
       });
-      els.newOrderForm.reset();
-      els.selectedCustomerId.value = "";
-      setCustomerMode("existing");
-      const pinNote = res.assigned_pin ? ` (Customer PIN: ${res.assigned_pin})` : "";
-      showToast(`Order ${res.order.order_number} created${pinNote}`, "success");
-      switchTab("orders");
       await loadDashboard(false);
+      resetNewOrderFormState();
+      const pinNote = res.assigned_pin ? ` (Customer PIN: ${res.assigned_pin})` : "";
+      showToast(`Order #${res.order.order_number} created${pinNote}`, "success");
+      switchTab("orders");
     } catch (err) {
       showToast(err.message || "Could not create order", "error");
     } finally {

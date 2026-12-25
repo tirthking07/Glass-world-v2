@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
+import json
 import os
 
 from flask_sqlalchemy import SQLAlchemy
@@ -11,6 +12,15 @@ db = SQLAlchemy()
 
 ORDER_STATUSES = ["Order Received", "In Progress", "Ready", "Delivered"]
 PAYMENT_MODES = ["Cash", "UPI", "Bank"]
+ORDER_CATEGORIES = [
+    "Toughened (Tuff)",
+    "Frosting / Acid",
+    "Fluted / Reeding",
+    "Grey / Tinted / Reflective",
+    "Mirror",
+    "JobWork",
+    "Other",
+]
 
 
 def utcnow_naive() -> datetime:
@@ -99,15 +109,22 @@ class Order(db.Model):
     __tablename__ = "orders"
 
     id = db.Column(db.Integer, primary_key=True)
-    order_number = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    order_number = db.Column(db.String(64), nullable=False, index=True)
     customer_id = db.Column(db.Integer, db.ForeignKey("customers.id"), nullable=False, index=True)
+    category = db.Column(db.String(64), nullable=True, default="")
     description = db.Column(db.Text, nullable=False)
+    size_note = db.Column(db.String(120), nullable=True, default="")
+    quantity = db.Column(db.Integer, nullable=False, default=1)
+    unit = db.Column(db.String(16), nullable=False, default="pcs")
+    order_date = db.Column(db.String(20), nullable=True, default="")
     total_amount = db.Column(db.Numeric(12, 2), nullable=False)
     paid_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     due_amount = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     status = db.Column(db.String(32), nullable=False, default="Order Received")
     expected_date = db.Column(db.String(20), nullable=True, default="")
+    delivery_slot = db.Column(db.String(64), nullable=True, default="")
     notes = db.Column(db.Text, nullable=True, default="")
+    items_json = db.Column(db.Text, nullable=True, default="[]")
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow_naive, index=True)
     updated_at = db.Column(db.DateTime, nullable=False, default=utcnow_naive, onupdate=utcnow_naive)
 
@@ -119,19 +136,75 @@ class Order(db.Model):
         cascade="all, delete-orphan",
     )
 
+    def parsed_items(self) -> list[dict]:
+        """Return normalized line items, falling back to single-item fields for legacy orders."""
+        raw = self.items_json or "[]"
+        try:
+            loaded = json.loads(raw)
+        except Exception:
+            loaded = []
+
+        if isinstance(loaded, list) and loaded:
+            items = []
+            for row in loaded:
+                if not isinstance(row, dict):
+                    continue
+                qty = row.get("quantity", 1)
+                try:
+                    qty_int = max(1, int(qty))
+                except (TypeError, ValueError):
+                    qty_int = 1
+                items.append(
+                    {
+                        "category": str(row.get("category") or self.category or "").strip(),
+                        "detail": str(row.get("detail") or row.get("description") or "").strip(),
+                        "size_note": str(row.get("size_note") or "").strip(),
+                        "quantity": qty_int,
+                        "unit": str(row.get("unit") or self.unit or "pcs").strip() or "pcs",
+                    }
+                )
+            if items:
+                return items
+
+        return [
+            {
+                "category": (self.category or "").strip(),
+                "detail": (self.description or "").strip(),
+                "size_note": (self.size_note or "").strip(),
+                "quantity": max(1, int(self.quantity or 1)),
+                "unit": (self.unit or "pcs").strip() or "pcs",
+            }
+        ]
+
+    def effective_order_date(self) -> str:
+        """Return stored slip order_date or fallback to created_at YYYY-MM-DD."""
+        if self.order_date:
+            return self.order_date
+        if self.created_at:
+            return self.created_at.strftime("%Y-%m-%d")
+        return ""
+
     def to_dict(self, include_customer: bool = False) -> dict:
         """Serialize order details for API responses."""
+        items = self.parsed_items()
         data = {
             "id": self.id,
             "order_number": self.order_number,
             "customer_id": self.customer_id,
+            "category": self.category or (items[0]["category"] if items else ""),
             "description": self.description,
+            "size_note": self.size_note or "",
+            "quantity": max(1, int(self.quantity or 1)),
+            "unit": self.unit or "pcs",
+            "order_date": self.effective_order_date(),
             "total_amount": money_float(self.total_amount),
             "paid_amount": money_float(self.paid_amount),
             "due_amount": money_float(self.due_amount),
             "status": self.status,
             "expected_date": self.expected_date or "",
+            "delivery_slot": self.delivery_slot or "",
             "notes": self.notes or "",
+            "items": items,
             "created_at": iso_dt(self.created_at),
             "updated_at": iso_dt(self.updated_at),
         }
@@ -208,15 +281,25 @@ def get_or_create_settings() -> AppSetting:
 
 
 def generate_next_order_number() -> str:
-    """Generate the next sequential order number starting at ORD-1001."""
-    max_num = 1000
+    """Suggest the next sequential slip/order number based on existing entries."""
+    max_plain = 0
+    max_prefixed = 1000
+    has_plain = False
+
     existing_numbers = db.session.query(Order.order_number).all()
     for (num_str,) in existing_numbers:
-        if num_str and num_str.startswith("ORD-"):
-            suffix = num_str[4:]
+        text = str(num_str or "").strip()
+        if text.isdigit():
+            has_plain = True
+            max_plain = max(max_plain, int(text))
+        elif text.startswith("ORD-"):
+            suffix = text[4:]
             if suffix.isdigit():
-                max_num = max(max_num, int(suffix))
-    return f"ORD-{max_num + 1}"
+                max_prefixed = max(max_prefixed, int(suffix))
+
+    if has_plain:
+        return str(max_plain + 1)
+    return f"ORD-{max_prefixed + 1}"
 
 
 def serialize_payments_with_balance(orders: list[Order]) -> list[dict]:

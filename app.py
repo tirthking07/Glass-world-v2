@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from flask import Flask, abort, jsonify, render_template, request, send_from_directory, session
+from sqlalchemy import text
 
 from models import (
     Customer,
@@ -202,6 +203,8 @@ def create_app(test_config: dict | None = None) -> Flask:
             settings=settings,
             order=order,
             customer=order.customer,
+            items=order.parsed_items(),
+            order_date=order.effective_order_date(),
             payments=payments_chronological,
             total_amount=money_float(order.total_amount),
             paid_amount=money_float(order.paid_amount),
@@ -288,9 +291,65 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     with flask_app.app_context():
         db.create_all()
+        _run_safe_migrations()
         get_or_create_settings()
 
     return flask_app
+
+
+def _run_safe_migrations() -> None:
+    """Safely add new order columns and relax unique order_number index without dropping data."""
+    dialect = db.engine.dialect.name
+    order_columns = [
+        ("category", "VARCHAR(64)", "''"),
+        ("size_note", "VARCHAR(120)", "''"),
+        ("quantity", "INTEGER", "1"),
+        ("unit", "VARCHAR(16)", "'pcs'"),
+        ("order_date", "VARCHAR(20)", "''"),
+        ("delivery_slot", "VARCHAR(64)", "''"),
+        ("items_json", "TEXT", "'[]'"),
+    ]
+
+    with db.engine.begin() as conn:
+        if dialect == "postgresql":
+            for col_name, col_type, default_sql in order_columns:
+                conn.execute(
+                    text(
+                        f"ALTER TABLE orders ADD COLUMN IF NOT EXISTS {col_name} {col_type} DEFAULT {default_sql}"
+                    )
+                )
+            conn.execute(text("ALTER TABLE orders ALTER COLUMN order_number TYPE VARCHAR(64)"))
+            conn.execute(text("ALTER TABLE orders DROP CONSTRAINT IF EXISTS orders_order_number_key"))
+
+            idx_rows = conn.execute(
+                text(
+                    "SELECT indexname, indexdef FROM pg_indexes "
+                    "WHERE schemaname = current_schema() AND tablename = 'orders'"
+                )
+            ).fetchall()
+            for idx_name, idx_def in idx_rows:
+                if "UNIQUE INDEX" in (idx_def or "").upper() and "order_number" in (idx_def or "").lower():
+                    conn.execute(text(f'DROP INDEX IF EXISTS "{idx_name}"'))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_orders_order_number ON orders (order_number)"))
+
+        elif dialect == "sqlite":
+            existing_cols = {
+                row[1] for row in conn.execute(text("PRAGMA table_info(orders)")).fetchall()
+            }
+            for col_name, col_type, default_sql in order_columns:
+                if col_name not in existing_cols:
+                    conn.execute(
+                        text(f"ALTER TABLE orders ADD COLUMN {col_name} {col_type} DEFAULT {default_sql}")
+                    )
+
+            idx_rows = conn.execute(text("PRAGMA index_list(orders)")).fetchall()
+            for row in idx_rows:
+                idx_name = row[1]
+                is_unique = bool(row[2])
+                origin = row[3] if len(row) > 3 else ""
+                if is_unique and origin != "pk" and idx_name == "ix_orders_order_number":
+                    conn.execute(text(f'DROP INDEX IF EXISTS "{idx_name}"'))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_orders_order_number ON orders (order_number)"))
 
 
 app = create_app()

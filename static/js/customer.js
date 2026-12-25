@@ -191,22 +191,61 @@
             ? '<span class="badge badge-due">Due: ' + formatMoney(o.due_amount) + "</span>"
             : '<span class="badge badge-paid">Fully Paid</span>';
 
+        const items = Array.isArray(o.items) && o.items.length ? o.items : [{
+          category: o.category || "",
+          detail: o.description || "",
+          size_note: o.size_note || "",
+          quantity: o.quantity || 1,
+          unit: o.unit || "pcs",
+        }];
+        const isMulti = items.length > 1;
+        const itemsHtml =
+          '<div class="order-items-list">' +
+          items
+            .map((it) => {
+              const catChip =
+                it.category && (isMulti || it.category !== o.category)
+                  ? '<span class="badge badge-cat">' + esc(it.category) + "</span>"
+                  : "";
+              const sizeText = it.size_note ? "<span>Size: <strong>" + esc(it.size_note) + "</strong></span>" : "";
+              return (
+                '<div class="order-item-pill">' +
+                '<div class="order-item-main">' + esc(it.detail) + "</div>" +
+                '<div class="order-item-sub">' +
+                catChip +
+                "<span>Qty: <strong>" + esc(it.quantity) + " " + esc(it.unit || "pcs") + "</strong></span>" +
+                sizeText +
+                "</div>" +
+                "</div>"
+              );
+            })
+            .join("") +
+          "</div>";
+
+        const catBadge = o.category ? '<span class="badge badge-cat">' + esc(o.category) + "</span>" : "";
+        const slipDate = o.order_date ? formatDate(o.order_date + "T00:00:00") : formatDate(o.created_at);
+        const deliveryParts = [o.expected_date ? formatDate(o.expected_date + "T00:00:00") : "", o.delivery_slot || ""].filter(Boolean);
+        const deliveryText = deliveryParts.length ? deliveryParts.join(" • ") : "";
+
         return (
           '<article class="card">' +
           '<div class="order-head">' +
           "<div>" +
-          '<div class="order-num">' + esc(o.order_number) + "</div>" +
-          '<div class="order-date">Ordered: ' + esc(formatDate(o.created_at)) + "</div>" +
+          '<div class="order-num">#' + esc(o.order_number) + "</div>" +
+          '<div class="order-date">Order Date: ' + esc(slipDate) + "</div>" +
           "</div>" +
+          '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">' +
           '<span class="badge ' + statusBadgeClass(o.status) + '">' + esc(o.status) + "</span>" +
+          catBadge +
+          "</div>" +
           "</div>" +
           renderStepper(o.status) +
-          '<div class="order-desc">' + esc(o.description) + "</div>" +
+          itemsHtml +
           '<div class="order-meta">' +
           "<span>Total: <strong>" + formatMoney(o.total_amount) + "</strong></span>" +
           "<span>Paid: <strong>" + formatMoney(o.paid_amount) + "</strong></span>" +
           dueBadge +
-          (o.expected_date ? "<span>Expected: <strong>" + esc(o.expected_date) + "</strong></span>" : "") +
+          (deliveryText ? "<span>Delivery: <strong>" + esc(deliveryText) + "</strong></span>" : "") +
           "</div>" +
           (o.notes ? '<div class="order-notes">Note: ' + esc(o.notes) + "</div>" : "") +
           '<div class="bill-btn-row">' +

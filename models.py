@@ -12,6 +12,7 @@ db = SQLAlchemy()
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
 ORDER_STATUSES = ["Order Received", "In Progress", "Ready", "Delivered"]
+AADHAAR_STATUSES = ("unverified", "pending_review", "verified")
 PAYMENT_MODES = ["Cash", "UPI", "Bank"]
 ORDER_CATEGORIES = [
     "Toughened (Tuff)",
@@ -94,17 +95,29 @@ class Customer(db.Model):
     name = db.Column(db.String(120), nullable=False)
     phone = db.Column(db.String(20), unique=True, nullable=False, index=True)
     pin_hash = db.Column(db.String(255), nullable=False)
+    aadhaar_last4 = db.Column(db.String(4), nullable=True)
+    aadhaar_hash = db.Column(db.String(128), nullable=True)
+    aadhaar_status = db.Column(db.String(24), nullable=False, default="unverified", server_default="unverified")
+    aadhaar_verified_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow_naive)
 
     orders = db.relationship("Order", back_populates="customer", lazy="selectin")
     payments = db.relationship("Payment", back_populates="customer", lazy="selectin")
 
     def to_dict(self) -> dict:
-        """Serialize basic customer info without pin_hash."""
+        """Serialize customer info without pin_hash, aadhaar_hash, or full IDs."""
+        last4 = (self.aadhaar_last4 or "").strip()
+        status = (self.aadhaar_status or "unverified").strip().lower()
+        if status not in AADHAAR_STATUSES:
+            status = "unverified"
         return {
             "id": self.id,
             "name": self.name,
             "phone": self.phone,
+            "aadhaar_last4": last4,
+            "aadhaar_masked": f"XXXX-XXXX-{last4}" if last4 else "",
+            "aadhaar_status": status,
+            "aadhaar_verified_at": iso_dt(self.aadhaar_verified_at),
             "created_at": iso_dt(self.created_at),
         }
 

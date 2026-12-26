@@ -4,8 +4,19 @@
 
   const STEPS = ["Order Received", "In Progress", "Ready", "Delivered"];
   const POLL_INTERVAL_MS = 30000;
+  const STATUS_FILTER_GROUPS = {
+    placed: ["placed", "order received"],
+    preparation: ["preparation", "preparing", "in progress"],
+    completed: ["completed", "ready"],
+    delivered: ["delivered"],
+  };
 
   let activeTab = "orders";
+  let statusFilter = "all";
+  let paymentFilter = "all";
+  let allOrders = [];
+  let currentCustomer = null;
+  let aadhaarMode = "last4";
   let isFetching = false;
   let isAuthenticated = false;
   let pollTimer = null;
@@ -38,7 +49,25 @@
     navOrders: document.getElementById("ca-nav-orders"),
     navPayments: document.getElementById("ca-nav-payments"),
     ordersCount: document.getElementById("ca-orders-count"),
+    statusFilters: document.getElementById("ca-status-filters"),
+    paymentFilters: document.getElementById("ca-payment-filters"),
     ordersList: document.getElementById("ca-orders-list"),
+    aadhaarBadge: document.getElementById("ca-aadhaar-badge"),
+    aadhaarSub: document.getElementById("ca-aadhaar-sub"),
+    aadhaarOpenBtn: document.getElementById("ca-aadhaar-open-btn"),
+    aadhaarModal: document.getElementById("ca-aadhaar-modal"),
+    aadhaarClose: document.getElementById("ca-aadhaar-close"),
+    aadhaarStatusBox: document.getElementById("ca-aadhaar-status-box"),
+    aadhaarError: document.getElementById("ca-aadhaar-error"),
+    aadhaarModeLast4: document.getElementById("ca-aadhaar-mode-last4"),
+    aadhaarModeFull: document.getElementById("ca-aadhaar-mode-full"),
+    aadhaarForm: document.getElementById("ca-aadhaar-form"),
+    aadhaarLast4Wrap: document.getElementById("ca-aadhaar-last4-wrap"),
+    aadhaarLast4Input: document.getElementById("ca-aadhaar-last4-input"),
+    aadhaarFullWrap: document.getElementById("ca-aadhaar-full-wrap"),
+    aadhaarFullInput: document.getElementById("ca-aadhaar-full-input"),
+    aadhaarConsent: document.getElementById("ca-aadhaar-consent"),
+    aadhaarSubmit: document.getElementById("ca-aadhaar-submit"),
     sumBill: document.getElementById("ca-sum-bill"),
     sumPaid: document.getElementById("ca-sum-paid"),
     sumDueCard: document.getElementById("ca-sum-due-card"),
@@ -172,14 +201,172 @@
     );
   }
 
-  function renderOrders(orders) {
-    els.ordersCount.textContent = orders.length ? orders.length + " total" : "";
-    if (!orders || orders.length === 0) {
+  function aadhaarBadgeMeta(status) {
+    const key = String(status || "unverified").toLowerCase();
+    if (key === "verified") {
+      return { label: "Verified", cls: "badge-delivered" };
+    }
+    if (key === "pending_review") {
+      return { label: "Pending Review", cls: "badge-progress" };
+    }
+    return { label: "Unverified", cls: "badge-unverified" };
+  }
+
+  function renderAadhaarBanner(customer) {
+    currentCustomer = customer || null;
+    if (!els.aadhaarBadge || !els.aadhaarSub || !els.aadhaarOpenBtn) return;
+
+    const status = String((customer && customer.aadhaar_status) || "unverified").toLowerCase();
+    const last4 = (customer && customer.aadhaar_last4) || "";
+    const masked = (customer && customer.aadhaar_masked) || (last4 ? "XXXX-XXXX-" + last4 : "");
+    const verifiedAt = customer && customer.aadhaar_verified_at;
+    const meta = aadhaarBadgeMeta(status);
+
+    els.aadhaarBadge.textContent = meta.label;
+    els.aadhaarBadge.className = "badge " + meta.cls;
+
+    if (status === "verified" && masked) {
+      els.aadhaarSub.textContent = "ID: " + masked + (verifiedAt ? " • Verified " + formatDate(verifiedAt) : "");
+      els.aadhaarOpenBtn.textContent = "View";
+      els.aadhaarOpenBtn.className = "btn btn-sm btn-secondary verify-banner-btn";
+    } else if (status === "pending_review" && masked) {
+      els.aadhaarSub.textContent = "ID: " + masked + " • Waiting for owner review";
+      els.aadhaarOpenBtn.textContent = "Update";
+      els.aadhaarOpenBtn.className = "btn btn-sm btn-secondary verify-banner-btn";
+    } else if (masked) {
+      els.aadhaarSub.textContent = "ID: " + masked + " • Needs re-check. Please resubmit.";
+      els.aadhaarOpenBtn.textContent = "Re-verify";
+      els.aadhaarOpenBtn.className = "btn btn-sm btn-primary verify-banner-btn";
+    } else {
+      els.aadhaarSub.textContent = "Verify with last 4 digits only (privacy-safe)";
+      els.aadhaarOpenBtn.textContent = "Verify";
+      els.aadhaarOpenBtn.className = "btn btn-sm btn-primary verify-banner-btn";
+    }
+  }
+
+  function setAadhaarError(msg) {
+    if (!msg) {
+      els.aadhaarError.textContent = "";
+      els.aadhaarError.classList.add("hidden");
+      return;
+    }
+    els.aadhaarError.textContent = msg;
+    els.aadhaarError.classList.remove("hidden");
+  }
+
+  function setAadhaarMode(mode) {
+    aadhaarMode = mode === "full" ? "full" : "last4";
+    const isFull = aadhaarMode === "full";
+    els.aadhaarModeLast4.classList.toggle("active", !isFull);
+    els.aadhaarModeFull.classList.toggle("active", isFull);
+    els.aadhaarModeLast4.setAttribute("aria-selected", String(!isFull));
+    els.aadhaarModeFull.setAttribute("aria-selected", String(isFull));
+    els.aadhaarLast4Wrap.classList.toggle("hidden", isFull);
+    els.aadhaarFullWrap.classList.toggle("hidden", !isFull);
+    setAadhaarError("");
+  }
+
+  function openAadhaarModal() {
+    setAadhaarError("");
+    els.aadhaarFullInput.value = "";
+    els.aadhaarLast4Input.value = (currentCustomer && currentCustomer.aadhaar_last4) || "";
+    els.aadhaarConsent.checked = false;
+    setAadhaarMode("last4");
+
+    const status = String((currentCustomer && currentCustomer.aadhaar_status) || "unverified").toLowerCase();
+    const masked = (currentCustomer && currentCustomer.aadhaar_masked) || "";
+    const verifiedAt = currentCustomer && currentCustomer.aadhaar_verified_at;
+    if (masked) {
+      const meta = aadhaarBadgeMeta(status);
+      const extra =
+        status === "verified"
+          ? (verifiedAt ? "Verified on " + formatDate(verifiedAt) + ". Submit again only if you need to re-verify." : "Verified.")
+          : status === "pending_review"
+            ? "Submitted and waiting for owner review."
+            : "Needs re-check. Please confirm and resubmit.";
+      els.aadhaarStatusBox.innerHTML =
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+        "<strong>" + esc(masked) + "</strong>" +
+        '<span class="badge ' + meta.cls + '">' + esc(meta.label) + "</span>" +
+        "</div>" +
+        '<div class="order-date" style="margin-top:4px;">' + esc(extra) + "</div>";
+      els.aadhaarStatusBox.classList.remove("hidden");
+    } else {
+      els.aadhaarStatusBox.classList.add("hidden");
+    }
+
+    els.aadhaarModal.classList.remove("hidden");
+  }
+
+  function closeAadhaarModal() {
+    els.aadhaarFullInput.value = "";
+    setAadhaarError("");
+    els.aadhaarModal.classList.add("hidden");
+  }
+
+  function matchesOrderFilters(order) {
+    if (statusFilter !== "all") {
+      const actualStatus = String(order.status || "").trim().toLowerCase();
+      const allowed = STATUS_FILTER_GROUPS[statusFilter] || [statusFilter];
+      if (!allowed.includes(actualStatus)) return false;
+    }
+
+    if (paymentFilter !== "all") {
+      const due = Number(order.due_amount || 0);
+      const isPaid = due <= 0;
+      if (paymentFilter === "paid" && !isPaid) return false;
+      if (paymentFilter === "pending" && isPaid) return false;
+    }
+
+    return true;
+  }
+
+  function syncFilterChipUI() {
+    if (els.statusFilters) {
+      els.statusFilters.querySelectorAll(".chip").forEach((chip) => {
+        const active = chip.dataset.status === statusFilter;
+        chip.classList.toggle("active", active);
+        chip.setAttribute("aria-pressed", String(active));
+      });
+    }
+    if (els.paymentFilters) {
+      els.paymentFilters.querySelectorAll(".chip").forEach((chip) => {
+        const active = chip.dataset.payment === paymentFilter;
+        chip.classList.toggle("active", active);
+        chip.setAttribute("aria-pressed", String(active));
+      });
+    }
+  }
+
+  function renderOrders() {
+    const totalCount = allOrders.length;
+    const isFiltered = statusFilter !== "all" || paymentFilter !== "all";
+    const orders = allOrders.filter(matchesOrderFilters);
+
+    if (totalCount === 0) {
+      els.ordersCount.textContent = "";
+      els.ordersCount.classList.add("hidden");
       els.ordersList.innerHTML =
         '<div class="card empty-state">' +
         '<svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>' +
         "<h3>No orders yet</h3>" +
         "<p>When the shop adds an order for you, it will appear right here.</p>" +
+        "</div>";
+      return;
+    }
+
+    els.ordersCount.textContent = isFiltered
+      ? orders.length + " of " + totalCount + " shown"
+      : totalCount + (totalCount === 1 ? " order" : " orders");
+    els.ordersCount.classList.remove("hidden");
+
+    if (orders.length === 0) {
+      els.ordersList.innerHTML =
+        '<div class="card empty-state">' +
+        '<svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
+        "<h3>No matching orders</h3>" +
+        "<p>No orders match your selected order status and payment filters.</p>" +
+        '<button type="button" id="ca-clear-filters-btn" class="btn btn-sm btn-secondary" style="margin-top:14px;width:auto;">Clear Filters</button>' +
         "</div>";
       return;
     }
@@ -358,8 +545,10 @@
       }
       if (data.customer) {
         els.headerCustomer.textContent = data.customer.name + " • " + data.customer.phone;
+        renderAadhaarBanner(data.customer);
       }
-      renderOrders(data.orders || []);
+      allOrders = Array.isArray(data.orders) ? data.orders : [];
+      renderOrders();
       renderLedger(data.summary || {}, data.upi_link || "", data.business || {}, data.ledger || []);
       if (showFeedback) {
         showToast("Updated", "success");
@@ -407,6 +596,7 @@
     }
     if (customer) {
       els.headerCustomer.textContent = customer.name + " • " + customer.phone;
+      renderAadhaarBanner(customer);
     }
     els.bootView.classList.add("hidden");
     els.authView.classList.add("hidden");
@@ -440,6 +630,92 @@
   els.navOrders.addEventListener("click", () => switchTab("orders"));
   els.navPayments.addEventListener("click", () => switchTab("payments"));
   els.refreshBtn.addEventListener("click", () => loadDashboard(true));
+
+  els.statusFilters.addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip || !chip.dataset.status) return;
+    statusFilter = chip.dataset.status;
+    syncFilterChipUI();
+    renderOrders();
+  });
+
+  els.paymentFilters.addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip || !chip.dataset.payment) return;
+    paymentFilter = chip.dataset.payment;
+    syncFilterChipUI();
+    renderOrders();
+  });
+
+  els.ordersList.addEventListener("click", (e) => {
+    const clearBtn = e.target.closest("#ca-clear-filters-btn");
+    if (!clearBtn) return;
+    statusFilter = "all";
+    paymentFilter = "all";
+    syncFilterChipUI();
+    renderOrders();
+  });
+
+  els.aadhaarOpenBtn.addEventListener("click", openAadhaarModal);
+  els.aadhaarClose.addEventListener("click", closeAadhaarModal);
+  els.aadhaarModal.addEventListener("click", (e) => {
+    if (e.target === els.aadhaarModal) closeAadhaarModal();
+  });
+  els.aadhaarModeLast4.addEventListener("click", () => setAadhaarMode("last4"));
+  els.aadhaarModeFull.addEventListener("click", () => setAadhaarMode("full"));
+
+  els.aadhaarForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setAadhaarError("");
+
+    if (!els.aadhaarConsent.checked) {
+      setAadhaarError("Please check the consent box before submitting.");
+      return;
+    }
+
+    const payload = { mode: aadhaarMode, consent: true };
+    if (aadhaarMode === "last4") {
+      const cleaned = els.aadhaarLast4Input.value.replace(/[\s-]/g, "");
+      if (!/^[0-9]{4}$/.test(cleaned)) {
+        setAadhaarError("Please enter exactly 4 numeric digits (0-9).");
+        return;
+      }
+      payload.aadhaar_last4 = cleaned;
+    } else {
+      const cleaned = els.aadhaarFullInput.value.replace(/[\s-]/g, "");
+      if (!/^[0-9]{12}$/.test(cleaned)) {
+        setAadhaarError("Please enter a valid 12-digit Aadhaar number.");
+        return;
+      }
+      if (cleaned[0] === "0" || cleaned[0] === "1") {
+        setAadhaarError("Invalid Aadhaar number. It cannot start with 0 or 1.");
+        return;
+      }
+      if (/^(\d)\1{11}$/.test(cleaned)) {
+        setAadhaarError("Invalid Aadhaar number. Repeated identical digits are not allowed.");
+        return;
+      }
+      payload.aadhaar_number = cleaned;
+    }
+
+    els.aadhaarSubmit.disabled = true;
+    els.aadhaarSubmit.textContent = "Submitting...";
+    try {
+      const res = await apiJson("/api/customer/aadhaar", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      els.aadhaarFullInput.value = "";
+      renderAadhaarBanner(res.customer);
+      closeAadhaarModal();
+      showToast("Submitted for owner review!", "success");
+    } catch (err) {
+      setAadhaarError(err.message || "Could not submit verification details.");
+    } finally {
+      els.aadhaarSubmit.disabled = false;
+      els.aadhaarSubmit.textContent = "Submit for Review";
+    }
+  });
 
   els.loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();

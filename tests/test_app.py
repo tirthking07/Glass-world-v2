@@ -10,6 +10,7 @@ from werkzeug.security import check_password_hash
 
 from app import _resolve_database_uri, create_app
 from models import Customer, Order, Payment, db, ist_today
+from routes.utils import hash_aadhaar
 
 
 class LedgerAppTestCase(unittest.TestCase):
@@ -558,6 +559,28 @@ class LedgerAppTestCase(unittest.TestCase):
             self.assertEqual(len(dash["orders"]), 1)
             self.assertEqual(dash["orders"][0]["order_number"], "ORD-1001")
             self.assertEqual(dash["orders"][0]["description"], "Legacy glass")
+            self.assertEqual(len(dash["customers"]), 1)
+            self.assertEqual(dash["customers"][0]["name"], "Legacy User")
+            self.assertEqual(dash["customers"][0]["aadhaar_status"], "unverified")
+            self.assertEqual(dash["customers"][0]["aadhaar_last4"], "")
+            self.assertEqual(dash["customers"][0]["aadhaar_masked"], "")
+            self.assertNotIn("aadhaar_hash", dash["customers"][0])
+
+            # Confirm new columns exist on customers table
+            with migrated_app.app_context():
+                cust_cols = {
+                    row[1]
+                    for row in db.session.execute(
+                        db.text("PRAGMA table_info(customers)")
+                    ).fetchall()
+                }
+                for expected_col in (
+                    "aadhaar_last4",
+                    "aadhaar_hash",
+                    "aadhaar_status",
+                    "aadhaar_verified_at",
+                ):
+                    self.assertIn(expected_col, cust_cols)
 
             # Can insert duplicate non-unique order_number after migration
             for _ in range(2):
@@ -577,6 +600,257 @@ class LedgerAppTestCase(unittest.TestCase):
                 db.engine.dispose()
         finally:
             legacy_dir.cleanup()
+
+    def test_customer_order_and_payment_filters(self):
+        self._login_owner("admin", "1234")
+
+        # Verify Customer App HTML contains both filter chip groups
+        cust_html = self.customer_client.get("/customer-app").get_data(as_text=True)
+        for label in ("Placed", "Preparation", "Completed", "Delivered", "Pending / Unpaid"):
+            self.assertIn(label, cust_html)
+        self.assertIn("ca-status-filters", cust_html)
+        self.assertIn("ca-payment-filters", cust_html)
+
+        # Create customer with 4 orders covering all statuses and paid/unpaid states
+        o_placed = self.owner_client.post(
+            "/api/owner/orders",
+            json={
+                "new_customer": {"name": "Filter Tester", "phone": "9844444444", "pin": "4444"},
+                "description": "Order 1",
+                "total_amount": 1000,
+                "advance_paid": 0,
+            },
+        ).get_json()["order"]
+        cust_id = o_placed["customer_id"]
+
+        o_prog = self.owner_client.post(
+            "/api/owner/orders",
+            json={
+                "customer_id": cust_id,
+                "description": "Order 2",
+                "total_amount": 2000,
+                "advance_paid": 2000,
+            },
+        ).get_json()["order"]
+        self.owner_client.patch(f"/api/owner/orders/{o_prog['id']}/status", json={"status": "In Progress"})
+
+        o_ready = self.owner_client.post(
+            "/api/owner/orders",
+            json={
+                "customer_id": cust_id,
+                "description": "Order 3",
+                "total_amount": 1500,
+                "advance_paid": 500,
+            },
+        ).get_json()["order"]
+        self.owner_client.patch(f"/api/owner/orders/{o_ready['id']}/status", json={"status": "Ready"})
+
+        o_deliv = self.owner_client.post(
+            "/api/owner/orders",
+            json={
+                "customer_id": cust_id,
+                "description": "Order 4",
+                "total_amount": 3000,
+                "advance_paid": 3000,
+            },
+        ).get_json()["order"]
+        self.owner_client.patch(f"/api/owner/orders/{o_deliv['id']}/status", json={"status": "Delivered"})
+
+        # Login customer
+        self.customer_client.post("/api/customer/login", json={"phone": "9844444444", "pin": "4444"})
+
+        # Unfiltered
+        res_all = self.customer_client.get("/api/customer/orders").get_json()
+        self.assertEqual(res_all["total_count"], 4)
+        self.assertEqual(res_all["filtered_count"], 4)
+
+        # Case-insensitive status filters mapping to app statuses
+        placed_res = self.customer_client.get("/api/customer/orders?status=PLACED").get_json()
+        self.assertEqual([o["id"] for o in placed_res["orders"]], [o_placed["id"]])
+
+        prep_res = self.customer_client.get("/api/customer/orders?status=Preparation").get_json()
+        self.assertEqual([o["id"] for o in prep_res["orders"]], [o_prog["id"]])
+
+        comp_res = self.customer_client.get("/api/customer/orders?status=completed").get_json()
+        self.assertEqual([o["id"] for o in comp_res["orders"]], [o_ready["id"]])
+
+        deliv_res = self.customer_client.get("/api/customer/orders?status=delivered").get_json()
+        self.assertEqual([o["id"] for o in deliv_res["orders"]], [o_deliv["id"]])
+
+        # Payment status filters
+        paid_res = self.customer_client.get("/api/customer/orders?payment_status=paid").get_json()
+        self.assertEqual({o["id"] for o in paid_res["orders"]}, {o_prog["id"], o_deliv["id"]})
+
+        pending_res = self.customer_client.get("/api/customer/orders?payment_status=pending").get_json()
+        self.assertEqual({o["id"] for o in pending_res["orders"]}, {o_placed["id"], o_ready["id"]})
+
+        unpaid_res = self.customer_client.get("/api/customer/orders?payment_status=unpaid").get_json()
+        self.assertEqual({o["id"] for o in unpaid_res["orders"]}, {o_placed["id"], o_ready["id"]})
+
+        # Combined filters (status + payment_status) on both endpoints
+        combo_res = self.customer_client.get(
+            "/api/customer/orders?status=completed&payment_status=pending"
+        ).get_json()
+        self.assertEqual([o["id"] for o in combo_res["orders"]], [o_ready["id"]])
+
+        combo_empty = self.customer_client.get(
+            "/api/customer/orders?status=delivered&payment_status=pending"
+        ).get_json()
+        self.assertEqual(combo_empty["orders"], [])
+        self.assertEqual(combo_empty["total_count"], 4)
+        self.assertEqual(combo_empty["filtered_count"], 0)
+
+        # Dashboard query param filtering preserves full account summary
+        dash_filtered = self.customer_client.get(
+            "/api/customer/dashboard?status=placed&payment_status=pending"
+        ).get_json()
+        self.assertEqual(len(dash_filtered["orders"]), 1)
+        self.assertEqual(dash_filtered["total_orders_count"], 4)
+        self.assertEqual(dash_filtered["filtered_orders_count"], 1)
+        self.assertEqual(dash_filtered["summary"]["total_billed"], 7500.0)
+        self.assertEqual(dash_filtered["summary"]["pending_due"], 2000.0)
+
+    def test_privacy_safe_aadhaar_verification_flow(self):
+        # Verify HTML hooks exist in both apps
+        cust_html = self.customer_client.get("/customer-app").get_data(as_text=True)
+        self.assertIn("ca-aadhaar-modal", cust_html)
+        self.assertIn("ca-aadhaar-consent", cust_html)
+        owner_html = self.owner_client.get("/owner-app").get_data(as_text=True)
+        self.assertIn("oc-ledger-aadhaar-panel", owner_html)
+        self.assertIn("oc-aadhaar-verify-btn", owner_html)
+        self.assertIn("oc-aadhaar-reject-btn", owner_html)
+
+        # Auth checks
+        self.assertEqual(self.customer_client.post("/api/customer/aadhaar", json={}).status_code, 401)
+
+        # Signup customer & login owner
+        signup = self.customer_client.post(
+            "/api/customer/signup",
+            json={"name": "Meera Joshi", "phone": "9855555555", "pin": "5555"},
+        )
+        self.assertEqual(signup.status_code, 201)
+        cust_id = signup.get_json()["customer"]["id"]
+        self._login_owner("admin", "1234")
+
+        # Customer cannot call owner verification endpoint
+        self.assertEqual(
+            self.customer_client.patch(
+                f"/api/owner/customers/{cust_id}/aadhaar",
+                json={"action": "verify"},
+            ).status_code,
+            401,
+        )
+
+        # Owner cannot mark unsubmitted customer verified
+        self.assertEqual(
+            self.owner_client.patch(
+                f"/api/owner/customers/{cust_id}/aadhaar",
+                json={"action": "verify"},
+            ).status_code,
+            400,
+        )
+
+        # Missing consent rejected
+        self.assertEqual(
+            self.customer_client.post(
+                "/api/customer/aadhaar",
+                json={"mode": "last4", "aadhaar_last4": "4321", "consent": False},
+            ).status_code,
+            400,
+        )
+
+        # Invalid last4 values rejected (including accidental 12-digit paste)
+        for bad_last4 in ("12", "abcd", "12345", "234567890123"):
+            self.assertEqual(
+                self.customer_client.post(
+                    "/api/customer/aadhaar",
+                    json={"mode": "last4", "aadhaar_last4": bad_last4, "consent": True},
+                ).status_code,
+                400,
+                f"Expected rejection for last4={bad_last4}",
+            )
+
+        # Submit valid last 4 digits only
+        res_last4 = self.customer_client.post(
+            "/api/customer/aadhaar",
+            json={"mode": "last4", "aadhaar_last4": "6789", "consent": True},
+        )
+        self.assertEqual(res_last4.status_code, 200)
+        cust_payload = res_last4.get_json()["customer"]
+        self.assertEqual(cust_payload["aadhaar_last4"], "6789")
+        self.assertEqual(cust_payload["aadhaar_masked"], "XXXX-XXXX-6789")
+        self.assertEqual(cust_payload["aadhaar_status"], "pending_review")
+        self.assertIsNone(cust_payload["aadhaar_verified_at"])
+        self.assertNotIn("aadhaar_hash", cust_payload)
+
+        with self.app.app_context():
+            db_cust = db.session.get(Customer, cust_id)
+            self.assertIsNone(db_cust.aadhaar_hash)
+
+        # Invalid 12-digit numbers rejected
+        for bad_full in ("012345678901", "123456789012", "222222222222", "987654321098", "23456", "2345abcd0123"):
+            self.assertEqual(
+                self.customer_client.post(
+                    "/api/customer/aadhaar",
+                    json={"mode": "full", "aadhaar_number": bad_full, "consent": True},
+                ).status_code,
+                400,
+                f"Expected rejection for full={bad_full}",
+            )
+
+        # Submit valid 12-digit number with spaces -> hashed with SECRET_KEY, never stored raw
+        raw_number = "4567 8912 3456"
+        clean_number = "456789123456"
+        res_full = self.customer_client.post(
+            "/api/customer/aadhaar",
+            json={"mode": "full", "aadhaar_number": raw_number, "consent": True},
+        )
+        self.assertEqual(res_full.status_code, 200)
+        full_text = res_full.get_data(as_text=True)
+        self.assertNotIn(clean_number, full_text)
+        self.assertNotIn("aadhaar_hash", full_text)
+        self.assertEqual(res_full.get_json()["customer"]["aadhaar_masked"], "XXXX-XXXX-3456")
+
+        with self.app.app_context():
+            db_cust = db.session.get(Customer, cust_id)
+            expected_hash = hash_aadhaar(clean_number, "test-secret-key")
+            self.assertEqual(db_cust.aadhaar_hash, expected_hash)
+            self.assertNotEqual(db_cust.aadhaar_hash, clean_number)
+            self.assertEqual(db_cust.aadhaar_last4, "3456")
+            self.assertEqual(db_cust.aadhaar_status, "pending_review")
+
+        # Owner verifies customer & aadhaar_hash never appears in any owner/customer API response
+        verify_res = self.owner_client.patch(
+            f"/api/owner/customers/{cust_id}/aadhaar",
+            json={"action": "verify"},
+        )
+        self.assertEqual(verify_res.status_code, 200)
+        verify_data = verify_res.get_json()
+        self.assertEqual(verify_data["customer"]["aadhaar_status"], "verified")
+        self.assertIsNotNone(verify_data["customer"]["aadhaar_verified_at"])
+        self.assertNotIn("aadhaar_hash", verify_res.get_data(as_text=True))
+        self.assertNotIn(clean_number, verify_res.get_data(as_text=True))
+
+        for endpoint_client, url in (
+            (self.customer_client, "/api/customer/me"),
+            (self.customer_client, "/api/customer/dashboard"),
+            (self.owner_client, "/api/owner/dashboard"),
+            (self.owner_client, f"/api/owner/customers/{cust_id}/ledger"),
+        ):
+            raw_body = endpoint_client.get(url).get_data(as_text=True)
+            self.assertNotIn("aadhaar_hash", raw_body, f"aadhaar_hash leaked in {url}")
+            self.assertNotIn(clean_number, raw_body, f"raw Aadhaar leaked in {url}")
+
+        # Owner marks Reject / Needs Re-check
+        reject_res = self.owner_client.patch(
+            f"/api/owner/customers/{cust_id}/aadhaar",
+            json={"action": "reject"},
+        )
+        self.assertEqual(reject_res.status_code, 200)
+        reject_cust = reject_res.get_json()["customer"]
+        self.assertEqual(reject_cust["aadhaar_status"], "unverified")
+        self.assertIsNone(reject_cust["aadhaar_verified_at"])
+        self.assertEqual(reject_cust["aadhaar_masked"], "XXXX-XXXX-3456")
 
 
 if __name__ == "__main__":

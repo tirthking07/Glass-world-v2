@@ -298,7 +298,7 @@ def create_app(test_config: dict | None = None) -> Flask:
 
 
 def _run_safe_migrations() -> None:
-    """Safely add new order columns and relax unique order_number index without dropping data."""
+    """Safely add new order/customer columns and relax unique order_number index without dropping data."""
     dialect = db.engine.dialect.name
     order_columns = [
         ("category", "VARCHAR(64)", "''"),
@@ -307,6 +307,12 @@ def _run_safe_migrations() -> None:
         ("unit", "VARCHAR(16)", "'pcs'"),
         ("order_date", "DATE", "NULL"),
         ("items_json", "TEXT", "'[]'"),
+    ]
+    customer_columns = [
+        ("aadhaar_last4", "VARCHAR(4)", "NULL"),
+        ("aadhaar_hash", "VARCHAR(128)", "NULL"),
+        ("aadhaar_status", "VARCHAR(24)", "'unverified'"),
+        ("aadhaar_verified_at", "TIMESTAMP", "NULL"),
     ]
 
     with db.engine.begin() as conn:
@@ -317,6 +323,17 @@ def _run_safe_migrations() -> None:
                         f"ALTER TABLE orders ADD COLUMN IF NOT EXISTS {col_name} {col_type} DEFAULT {default_sql}"
                     )
                 )
+            for col_name, col_type, default_sql in customer_columns:
+                conn.execute(
+                    text(
+                        f"ALTER TABLE customers ADD COLUMN IF NOT EXISTS {col_name} {col_type} DEFAULT {default_sql}"
+                    )
+                )
+            conn.execute(
+                text(
+                    "UPDATE customers SET aadhaar_status = 'unverified' WHERE aadhaar_status IS NULL"
+                )
+            )
             # Safely convert legacy VARCHAR order_date column to DATE if present
             col_type_row = conn.execute(
                 text(
@@ -356,6 +373,20 @@ def _run_safe_migrations() -> None:
                     conn.execute(
                         text(f"ALTER TABLE orders ADD COLUMN {col_name} {col_type} DEFAULT {default_sql}")
                     )
+
+            existing_customer_cols = {
+                row[1] for row in conn.execute(text("PRAGMA table_info(customers)")).fetchall()
+            }
+            for col_name, col_type, default_sql in customer_columns:
+                if col_name not in existing_customer_cols:
+                    conn.execute(
+                        text(f"ALTER TABLE customers ADD COLUMN {col_name} {col_type} DEFAULT {default_sql}")
+                    )
+            conn.execute(
+                text(
+                    "UPDATE customers SET aadhaar_status = 'unverified' WHERE aadhaar_status IS NULL"
+                )
+            )
 
             idx_rows = conn.execute(text("PRAGMA index_list(orders)")).fetchall()
             for row in idx_rows:

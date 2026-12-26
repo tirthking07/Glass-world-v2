@@ -191,6 +191,37 @@ def owner_reset_customer_pin(customer_id: int):
     return jsonify({"ok": True, "message": f"PIN updated for {customer.name}."})
 
 
+@owner_bp.patch("/api/owner/customers/<int:customer_id>/aadhaar")
+@owner_required
+def owner_review_customer_aadhaar(customer_id: int):
+    """Mark a customer's Aadhaar verification as Verified or Reject / Needs Re-check."""
+    customer = db.session.get(Customer, customer_id)
+    if customer is None:
+        return json_error("Customer not found.", 404)
+
+    data = request.get_json(silent=True) or {}
+    action = str(data.get("action") or data.get("status") or "").strip().lower()
+
+    if action in ("verify", "verified"):
+        if not (customer.aadhaar_last4 or customer.aadhaar_hash):
+            return json_error("Customer has not submitted Aadhaar verification details yet.")
+        customer.aadhaar_status = "verified"
+        customer.aadhaar_verified_at = utcnow_naive()
+        message = f"Aadhaar marked Verified for {customer.name}."
+    elif action in ("reject", "unverified", "recheck", "needs_recheck"):
+        customer.aadhaar_status = "unverified"
+        customer.aadhaar_verified_at = None
+        if data.get("clear") is True:
+            customer.aadhaar_last4 = None
+            customer.aadhaar_hash = None
+        message = f"Aadhaar marked for re-check for {customer.name}."
+    else:
+        return json_error("Invalid action. Use 'verify' or 'reject'.")
+
+    db.session.commit()
+    return jsonify({"ok": True, "customer": customer.to_dict(), "message": message})
+
+
 @owner_bp.get("/api/owner/customers/<int:customer_id>/ledger")
 @owner_required
 def owner_customer_ledger(customer_id: int):

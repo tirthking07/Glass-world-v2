@@ -95,10 +95,43 @@
 
       <!-- Tab 1: Orders -->
       <div id="ca-tab-orders">
+        <div id="ca-aadhaar-card" class="card verify-banner">
+          <div class="verify-banner-main">
+            <div class="verify-banner-title">
+              <span>Aadhaar Verification</span>
+              <span id="ca-aadhaar-badge" class="badge badge-unverified">Unverified</span>
+            </div>
+            <div id="ca-aadhaar-sub" class="order-date">Verify with last 4 digits only (privacy-safe)</div>
+          </div>
+          <button type="button" id="ca-aadhaar-open-btn" class="btn btn-sm btn-secondary verify-banner-btn">Verify</button>
+        </div>
+
         <div class="section-heading">
           <span>My Orders</span>
-          <span id="ca-orders-count" class="order-date"></span>
+          <span id="ca-orders-count" class="count-badge hidden"></span>
         </div>
+
+        <div class="filter-panel" aria-label="Filter orders">
+          <div class="filter-group">
+            <span class="filter-label">Order Status</span>
+            <div id="ca-status-filters" class="chip-row filter-chip-row" role="group" aria-label="Filter by order status">
+              <button type="button" class="chip active" data-status="all" aria-pressed="true">All</button>
+              <button type="button" class="chip" data-status="placed" aria-pressed="false">Placed</button>
+              <button type="button" class="chip" data-status="preparation" aria-pressed="false">Preparation</button>
+              <button type="button" class="chip" data-status="completed" aria-pressed="false">Completed</button>
+              <button type="button" class="chip" data-status="delivered" aria-pressed="false">Delivered</button>
+            </div>
+          </div>
+          <div class="filter-group">
+            <span class="filter-label">Payment Status</span>
+            <div id="ca-payment-filters" class="chip-row filter-chip-row" role="group" aria-label="Filter by payment status">
+              <button type="button" class="chip active" data-payment="all" aria-pressed="true">All</button>
+              <button type="button" class="chip" data-payment="paid" aria-pressed="false">Paid</button>
+              <button type="button" class="chip" data-payment="pending" aria-pressed="false">Pending / Unpaid</button>
+            </div>
+          </div>
+        </div>
+
         <div id="ca-orders-list"></div>
       </div>
 
@@ -158,6 +191,52 @@
       </div>
     </nav>
   </section>
+
+  <!-- Modal: Privacy-Safe Aadhaar Verification -->
+  <div id="ca-aadhaar-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ca-aadhaar-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="ca-aadhaar-modal-title">Aadhaar Verification</h3>
+        <button type="button" id="ca-aadhaar-close" class="close-btn" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="privacy-note">
+        <strong>Privacy-Safe:</strong> We never store raw 12-digit Aadhaar numbers or ID photos in plaintext. Share only the last 4 digits, or let the server convert your 12-digit number into a one-way salted SHA-256 hash.
+      </div>
+
+      <div id="ca-aadhaar-status-box" class="verify-status-box hidden"></div>
+      <div id="ca-aadhaar-error" class="alert-error hidden"></div>
+
+      <div class="segmented" role="tablist" aria-label="Verification method">
+        <button type="button" id="ca-aadhaar-mode-last4" class="active" role="tab" aria-selected="true">Last 4 Digits</button>
+        <button type="button" id="ca-aadhaar-mode-full" role="tab" aria-selected="false">12 Digits (Hashed)</button>
+      </div>
+
+      <form id="ca-aadhaar-form" autocomplete="off">
+        <div id="ca-aadhaar-last4-wrap" class="field">
+          <label for="ca-aadhaar-last4-input">Last 4 Digits of Aadhaar</label>
+          <div class="masked-prefix-wrap">
+            <span class="masked-prefix" aria-hidden="true">XXXX-XXXX-</span>
+            <input id="ca-aadhaar-last4-input" class="input pin-input" type="text" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="1234" autocomplete="off">
+          </div>
+          <span class="field-hint">Only these 4 digits are saved for owner reference.</span>
+        </div>
+
+        <div id="ca-aadhaar-full-wrap" class="field hidden">
+          <label for="ca-aadhaar-full-input">12-Digit Aadhaar Number</label>
+          <input id="ca-aadhaar-full-input" class="input" type="text" inputmode="numeric" maxlength="14" placeholder="2345 6789 0123" autocomplete="off">
+          <span class="field-hint">Immediately hashed with SHA-256 + secret key on the server. Raw digits are discarded.</span>
+        </div>
+
+        <label class="consent-row" for="ca-aadhaar-consent">
+          <input id="ca-aadhaar-consent" type="checkbox">
+          <span>I voluntarily consent to submit my masked Aadhaar reference (last 4 digits or one-way hash) for verification by the business owner.</span>
+        </label>
+
+        <button id="ca-aadhaar-submit" type="submit" class="btn btn-primary">Submit for Review</button>
+      </form>
+    </div>
+  </div>
 
   <!-- Initial Startup Shell (only shown briefly during initial /api/customer/me check) -->
   <div id="ca-boot-view" style="padding:48px 16px;text-align:center;color:#475569;font-weight:700;">

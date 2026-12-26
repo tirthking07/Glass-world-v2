@@ -41,6 +41,7 @@
     nextOrderNumber: "ORD-1001",
     orderNumberEdited: false,
     formItems: [createEmptyItem()],
+    activeLedgerCustomerId: null,
     isFetching: false,
     pollTimer: null,
   };
@@ -134,6 +135,13 @@
     ledgerPaid: document.getElementById("oc-ledger-paid"),
     ledgerDueCard: document.getElementById("oc-ledger-due-card"),
     ledgerDue: document.getElementById("oc-ledger-due"),
+    ledgerAadhaarPanel: document.getElementById("oc-ledger-aadhaar-panel"),
+    ledgerAadhaarRef: document.getElementById("oc-ledger-aadhaar-ref"),
+    ledgerAadhaarMeta: document.getElementById("oc-ledger-aadhaar-meta"),
+    ledgerAadhaarBadge: document.getElementById("oc-ledger-aadhaar-badge"),
+    ledgerAadhaarActions: document.getElementById("oc-ledger-aadhaar-actions"),
+    aadhaarVerifyBtn: document.getElementById("oc-aadhaar-verify-btn"),
+    aadhaarRejectBtn: document.getElementById("oc-aadhaar-reject-btn"),
     ledgerStatementBtn: document.getElementById("oc-ledger-statement-btn"),
     ledgerBody: document.getElementById("oc-ledger-body"),
   };
@@ -431,6 +439,46 @@
       .join("");
   }
 
+  function aadhaarBadgeMeta(status) {
+    const key = String(status || "unverified").toLowerCase();
+    if (key === "verified") {
+      return { label: "Verified", cls: "badge-delivered" };
+    }
+    if (key === "pending_review") {
+      return { label: "Pending Review", cls: "badge-progress" };
+    }
+    return { label: "Unverified", cls: "badge-unverified" };
+  }
+
+  function renderLedgerAadhaarPanel(cust) {
+    const status = String((cust && cust.aadhaar_status) || "unverified").toLowerCase();
+    const last4 = (cust && cust.aadhaar_last4) || "";
+    const masked = (cust && cust.aadhaar_masked) || (last4 ? "XXXX-XXXX-" + last4 : "");
+    const verifiedAt = cust && cust.aadhaar_verified_at;
+    const meta = aadhaarBadgeMeta(status);
+
+    els.ledgerAadhaarBadge.textContent = meta.label;
+    els.ledgerAadhaarBadge.className = "badge " + meta.cls;
+
+    if (masked) {
+      els.ledgerAadhaarRef.textContent = masked;
+      if (status === "verified" && verifiedAt) {
+        els.ledgerAadhaarMeta.textContent = "Verified on " + formatDate(verifiedAt);
+      } else if (status === "pending_review") {
+        els.ledgerAadhaarMeta.textContent = "Submitted by customer — please review";
+      } else {
+        els.ledgerAadhaarMeta.textContent = "Marked for re-check";
+      }
+      els.ledgerAadhaarActions.classList.remove("hidden");
+      els.aadhaarVerifyBtn.disabled = status === "verified";
+      els.aadhaarRejectBtn.disabled = false;
+    } else {
+      els.ledgerAadhaarRef.textContent = "Not submitted yet";
+      els.ledgerAadhaarMeta.textContent = "Customer can submit last 4 digits or hashed ID in the Customer App.";
+      els.ledgerAadhaarActions.classList.add("hidden");
+    }
+  }
+
   function renderCustomersList() {
     const query = (els.customersSearch.value || "").trim().toLowerCase();
     const list = state.customers.filter((c) => {
@@ -450,23 +498,29 @@
     els.customersList.innerHTML = list
       .map((c) => {
         const due = Number(c.pending_due || 0);
+        const aMeta = aadhaarBadgeMeta(c.aadhaar_status);
+        const masked = c.aadhaar_masked || (c.aadhaar_last4 ? "XXXX-XXXX-" + c.aadhaar_last4 : "");
+        const aRef = masked ? " &bull; Aadhaar: " + esc(masked) : "";
         return (
           '<article class="card">' +
           '<div class="order-head">' +
           "<div>" +
           '<div class="order-num">' + esc(c.name) + "</div>" +
-          '<div class="order-date">' + esc(c.phone) + " &bull; " + esc(c.order_count) + " order(s)</div>" +
+          '<div class="order-date">' + esc(c.phone) + " &bull; " + esc(c.order_count) + " order(s)" + aRef + "</div>" +
           "</div>" +
+          '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">' +
           '<span class="badge ' + (due > 0 ? "badge-due" : "badge-paid") + '">' +
           (due > 0 ? "Due: " + formatMoney(due) : "No Dues") +
           "</span>" +
+          '<span class="badge ' + aMeta.cls + '">Aadhaar: ' + esc(aMeta.label) + "</span>" +
+          "</div>" +
           "</div>" +
           '<div class="order-meta" style="margin-top:10px;">' +
           "<span>Billed: <strong>" + formatMoney(c.total_billed) + "</strong></span>" +
           "<span>Paid: <strong style='color:var(--green);'>" + formatMoney(c.total_paid) + "</strong></span>" +
           "</div>" +
           '<div class="oc-order-actions">' +
-          '<button type="button" class="btn btn-sm btn-primary full-span oc-view-ledger-btn" data-id="' + c.id + '">View Ledger</button>' +
+          '<button type="button" class="btn btn-sm btn-primary full-span oc-view-ledger-btn" data-id="' + c.id + '">View Ledger &amp; KYC</button>' +
           '<button type="button" class="btn btn-sm btn-secondary oc-cust-orders-btn" data-phone="' + esc(c.phone) + '">View Orders</button>' +
           '<button type="button" class="btn btn-sm btn-secondary oc-reset-pin-btn" data-id="' + c.id + '" data-name="' + esc(c.name) + '">Reset 4-Digit PIN</button>' +
           "</div>" +
@@ -671,6 +725,7 @@
   }
 
   async function openCustomerLedgerModal(customerId) {
+    state.activeLedgerCustomerId = Number(customerId);
     els.ledgerTitle.textContent = "Customer Ledger";
     els.ledgerSub.textContent = "Loading...";
     els.ledgerBilled.textContent = "₹0";
@@ -678,6 +733,7 @@
     els.ledgerDue.textContent = "₹0";
     els.ledgerDueCard.classList.remove("is-due");
     els.ledgerDueCard.classList.add("is-clear");
+    renderLedgerAadhaarPanel(null);
     els.ledgerStatementBtn.href = `/owner/customers/${customerId}/statement?download=1`;
     els.ledgerBody.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-weight:700;">Loading ledger...</div>';
     els.ledgerModal.classList.remove("hidden");
@@ -696,6 +752,7 @@
       els.ledgerDue.textContent = formatMoney(due);
       els.ledgerDueCard.classList.toggle("is-due", due > 0);
       els.ledgerDueCard.classList.toggle("is-clear", due <= 0);
+      renderLedgerAadhaarPanel(cust);
 
       if (entries.length === 0) {
         els.ledgerBody.innerHTML =
@@ -954,10 +1011,32 @@
     }
   });
 
+  async function reviewCustomerAadhaar(action) {
+    const custId = state.activeLedgerCustomerId;
+    if (!custId) return;
+    els.aadhaarVerifyBtn.disabled = true;
+    els.aadhaarRejectBtn.disabled = true;
+    try {
+      const res = await apiJson(`/api/owner/customers/${custId}/aadhaar`, {
+        method: "PATCH",
+        body: JSON.stringify({ action }),
+      });
+      renderLedgerAadhaarPanel(res.customer);
+      showToast(res.message || "Verification status updated", "success");
+      await loadDashboard(false);
+    } catch (err) {
+      showToast(err.message || "Could not update verification status", "error");
+      els.aadhaarVerifyBtn.disabled = false;
+      els.aadhaarRejectBtn.disabled = false;
+    }
+  }
+
   els.ledgerClose.addEventListener("click", () => els.ledgerModal.classList.add("hidden"));
   els.ledgerModal.addEventListener("click", (e) => {
     if (e.target === els.ledgerModal) els.ledgerModal.classList.add("hidden");
   });
+  els.aadhaarVerifyBtn.addEventListener("click", () => reviewCustomerAadhaar("verify"));
+  els.aadhaarRejectBtn.addEventListener("click", () => reviewCustomerAadhaar("reject"));
 
   els.payClose.addEventListener("click", () => els.payModal.classList.add("hidden"));
   els.payModal.addEventListener("click", (e) => {

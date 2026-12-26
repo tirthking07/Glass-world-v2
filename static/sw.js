@@ -1,4 +1,4 @@
-const STATIC_CACHE = "ledger-static-v4";
+const STATIC_CACHE = "ledger-static-v5";
 const STATIC_ASSETS = [
   "/static/css/style.css",
   "/static/js/customer.js",
